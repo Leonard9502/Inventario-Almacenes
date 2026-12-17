@@ -1,0 +1,85 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inventario diario</title>
+<style>
+:root{--bg:#eef2f0;--card:#fff;--ink:#16302b;--line:#c9d6d1;--main:#0f6b57;--warn:#a93a2c}
+@media(prefers-color-scheme:dark){:root{--bg:#10201c;--card:#182d28;--ink:#e6f0ec;--line:#35514a;--main:#2f9e82;--warn:#ee8676;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;padding:12px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;max-width:900px;margin:auto}
+h1{font-size:22px;margin:4px 0}h2{font-size:17px}
+input,button,select{font:inherit;padding:9px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{cursor:pointer}.p{background:var(--main);color:#fff;border-color:var(--main)}
+.f{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.f>*{flex:1;min-width:90px}
+.s{overflow-x:auto;background:var(--card);border-radius:8px}table{border-collapse:collapse;width:100%}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+td button{padding:2px 8px}.w{color:var(--warn)}canvas{max-width:100%;border:1px solid var(--line);margin-top:8px}
+</style></head><body>
+<h1>Inventario diario</h1><div id="net"></div>
+<div class="f"><label>Día <input type="date" id="fecha"></label></div>
+<h2>Nuevo producto</h2>
+<div class="f"><input id="nom" placeholder="Producto"><input id="ini" type="number" min="0" placeholder="Cantidad"><button id="add">Agregar</button></div>
+<h2>Registrar movimiento</h2>
+<div class="f"><select id="prod"></select><select id="tipo"><option value="men">Venta minorista</option><option value="may">Venta mayorista</option><option value="e">Entrada</option></select><input id="cant" type="number" placeholder="Cantidad"><button class="p" id="mov">Registrar</button></div>
+<small>Para corregir un error, registra la misma cantidad en negativo.</small>
+<div class="s"><table id="tabla"></table></div>
+<div class="f"><button class="p" id="cerrar">Cerrar el día</button><button id="reabrir">Reabrir último cierre</button></div>
+<h2>Flyers e historial</h2>
+<div class="f"><select id="hist"></select></div>
+<div class="f"><button id="fv">Flyer de ventas</button><button id="fx">Flyer de existencia</button><button id="copy">Copiar tabla</button></div>
+<div id="out"></div>
+<h2>Respaldo</h2>
+<div class="f"><button id="exp">Descargar respaldo</button><label>Restaurar <input type="file" id="imp" accept=".json"></label></div>
+<script>
+const $=i=>document.getElementById(i),K='inventario-v1';
+const hoy=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+let S={prods:[],mov:{},hist:[],fecha:hoy()};
+try{S=JSON.parse(localStorage.getItem(K))||S}catch(e){alert('No se pudieron leer los datos guardados')}
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){alert('No se pudo guardar. Descarga un respaldo.')}};
+const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const r=n=>Math.round(n*1000)/1000;
+const fila=p=>{const m=S.mov[p.id]||{},e=m.e||0,may=m.may||0,men=m.men||0;return{id:p.id,n:p.n,ini:p.stock,e,may,men,fin:r(p.stock+e-may-men)}};
+function draw(){
+$('fecha').value=S.fecha;const sel=$('prod').value;
+$('prod').innerHTML=S.prods.map(p=>`<option value="${p.id}">${esc(p.n)}</option>`).join('');if(S.prods.some(p=>p.id==sel))$('prod').value=sel;
+$('tabla').innerHTML='<tr><th>Producto<th>Inicio<th>Entrada<th>Mayor<th>Menor<th>Final<th></tr>'+(S.prods.map(p=>{const f=fila(p);return`<tr><td>${esc(f.n)}<td>${f.ini}<td>${f.e}<td>${f.may}<td>${f.men}<td class="${f.fin<=0?'w':''}"><b>${f.fin}</b><td><button data-ed="${p.id}" aria-label="Editar">✎</button> <button data-del="${p.id}" aria-label="Borrar">✕</button>`}).join('')||'<tr><td colspan="7">Agrega tu primer producto arriba.');
+$('hist').innerHTML='<option value="-1">Día abierto (sin cerrar)</option>'+S.hist.map((h,i)=>`<option value="${i}">${h.fecha}</option>`).reverse().join('');
+}
+$('fecha').onchange=e=>{S.fecha=e.target.value||hoy();save()};
+$('add').onclick=()=>{const n=$('nom').value.trim(),q=+$('ini').value;if(!n||q<0)return alert('Escribe el nombre y una cantidad válida');
+if(S.prods.some(p=>p.n.toLowerCase()==n.toLowerCase()))return alert('Ese producto ya existe');
+S.prods.push({id:String(Date.now()),n,stock:q});$('nom').value=$('ini').value='';save();draw()};
+$('mov').onclick=()=>{const p=S.prods.find(p=>p.id==$('prod').value),t=$('tipo').value,q=+$('cant').value;if(!p||!q)return alert('Elige producto y cantidad');
+const m=S.mov[p.id]||{e:0,may:0,men:0},v=r(m[t]+q),n={...m,[t]:v};
+if(v<0||p.stock+n.e-n.may-n.men<0)return alert('No alcanza la existencia o la corrección es mayor que lo registrado');
+S.mov[p.id]=n;$('cant').value='';save();draw()};
+$('tabla').onclick=e=>{const b=e.target.dataset,p=S.prods.find(p=>p.id==(b.ed||b.del));if(!p)return;
+if(b.del){if(!confirm('¿Borrar '+p.n+'? Sus días cerrados se conservan.'))return;S.prods=S.prods.filter(x=>x!==p);delete S.mov[p.id]}
+else{const n=prompt('Nombre',p.n);if(n===null)return;const q=prompt('Cantidad inicial del día',p.stock);if(q===null)return;
+const f=fila(p);if(!(+q>=0)||+q+f.e-f.may-f.men<0)return alert('Cantidad no válida');p.n=n.trim()||p.n;p.stock=+q}save();draw()};
+$('cerrar').onclick=()=>{if(!S.prods.length)return;if(S.hist.some(h=>h.fecha==S.fecha))return alert('Ese día ya está cerrado. Cambia la fecha.');
+if(!confirm('¿Cerrar el día '+S.fecha+'?'))return;
+S.hist.push({fecha:S.fecha,filas:S.prods.map(fila)});S.prods.forEach(p=>p.stock=fila(p).fin);S.mov={};
+const d=new Date(S.fecha+'T12:00');d.setDate(d.getDate()+1);S.fecha=d.toISOString().slice(0,10);save();draw();$('hist').value=S.hist.length-1;flyer('v')};
+$('reabrir').onclick=()=>{const h=S.hist.at(-1);if(!h)return;if(Object.keys(S.mov).length)return alert('Ya hay movimientos en el día nuevo');
+if(!confirm('¿Reabrir '+h.fecha+'?'))return;S.hist.pop();S.fecha=h.fecha;S.mov={};
+h.filas.forEach(f=>{let p=S.prods.find(p=>p.id==f.id);if(!p)S.prods.push(p={id:f.id,n:f.n});p.stock=f.ini;S.mov[f.id]={e:f.e,may:f.may,men:f.men}});save();draw()};
+const dia=()=>{const i=+$('hist').value;return i<0?{fecha:S.fecha,filas:S.prods.map(fila)}:S.hist[i]};
+let modo='v';
+const datos=()=>{const d=dia();return{d,cab:modo=='v'?['Producto','Minorista','Mayorista']:['Producto','Existencia'],
+filas:modo=='v'?d.filas.filter(f=>f.men||f.may).map(f=>[f.n,f.men,f.may]):d.filas.map(f=>[f.n,f.fin])}};
+function flyer(m){modo=m;const{d,cab,filas}=datos(),c=document.createElement('canvas'),x=c.getContext('2d');
+c.width=720;c.height=190+Math.max(filas.length,1)*46;
+x.fillStyle='#fff';x.fillRect(0,0,720,c.height);x.fillStyle='#0f6b57';x.fillRect(0,0,720,110);
+x.fillStyle='#fff';x.font='bold 34px system-ui';x.fillText(m=='v'?'Ventas del día':'Existencia real',24,52);x.font='22px system-ui';x.fillText(d.fecha,24,90);
+const linea=(a,y)=>{x.textAlign='left';x.fillText(a[0],24,y,m=='v'?370:500);x.textAlign='right';a.slice(1).forEach((v,i)=>x.fillText(v,m=='v'?540+i*156:696,y))};
+x.fillStyle='#16302b';x.font='bold 22px system-ui';linea(cab,150);x.font='24px system-ui';
+filas.forEach((f,i)=>{if(i%2==0){x.fillStyle='#eef2f0';x.fillRect(0,168+i*46,720,46)}x.fillStyle='#16302b';linea(f,200+i*46)});
+if(!filas.length){x.textAlign='left';x.fillText('Sin ventas registradas',24,200)}
+const url=c.toDataURL(),a=document.createElement('a');a.href=url;a.download=`${m=='v'?'ventas':'existencia'}-${d.fecha}.png`;a.textContent='Descargar flyer';a.style.cssText='display:block;color:var(--main);padding:8px 0';
+$('out').replaceChildren(c,a)}
+$('fv').onclick=()=>flyer('v');$('fx').onclick=()=>flyer('x');$('hist').onchange=()=>flyer(modo);
+$('copy').onclick=()=>{const{cab,filas}=datos();navigator.clipboard.writeText([cab,...filas].map(f=>f.join('\t')).join('\n')).then(()=>alert('Tabla de '+(modo=='v'?'ventas':'existencia')+' copiada'),()=>alert('No se pudo copiar'))};
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='respaldo-'+hoy()+'.json';a.click()};
+$('imp').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.prods)||!Array.isArray(d.hist))throw 0;
+if(confirm('Esto reemplaza los datos actuales. ¿Continuar?')){S=d;save();draw()}}catch(x){alert('Ese archivo no es un respaldo válido')}e.target.value=''};
+const net=()=>$('net').textContent=navigator.onLine?'En línea':'Sin conexión: puedes seguir trabajando';
+onoffline=ononline=net;net();draw();
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
+</script></body></html>
