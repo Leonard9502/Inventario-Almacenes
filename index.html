@@ -1148,7 +1148,20 @@ if (window.FB && window.firebase) {
   });
   $('entrar').onclick = () => firebase.auth()
     .signInWithEmailAndPassword($('mail').value.trim(), $('clave').value)
-    .catch(() => alert('No se pudo entrar. Revisa correo, contraseña y conexión.'));
+    .catch(e => {
+      const pistas = {
+        'auth/invalid-api-key': 'La apiKey de config.js no es correcta. Cópiala de nuevo desde Firebase.',
+        'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'La apiKey de config.js no es correcta. Cópiala de nuevo desde Firebase.',
+        'auth/invalid-credential': 'El correo o la contraseña no coinciden con el usuario creado en Firebase.',
+        'auth/invalid-login-credentials': 'El correo o la contraseña no coinciden con el usuario creado en Firebase.',
+        'auth/wrong-password': 'La contraseña no es correcta.',
+        'auth/user-not-found': 'Ese correo no existe en Authentication > Usuarios.',
+        'auth/operation-not-allowed': 'Falta activar Correo/contraseña en Authentication > Método de acceso.',
+        'auth/network-request-failed': 'No hay conexión con Firebase.',
+        'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos.'
+      };
+      alert('No se pudo entrar.\n' + (pistas[e.code] || 'Revisa correo, contraseña y conexión.') + '\n\nCódigo: ' + (e.code || e.message));
+    });
   $('salir').onclick = () => {
     if (confirm('¿Cerrar sesión en la nube?')) firebase.auth().signOut();
   };
