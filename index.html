@@ -863,9 +863,10 @@ $('gsImp').onclick = async () => {
         return;
       }
 
-      const qtyVal = mode === 'fin'
-        ? (row.existenciaFin !== null ? row.existenciaFin : row.stockIni)
-        : (row.stockIni !== null ? row.stockIni : row.existenciaFin);
+      const num = v => (v === null || v === undefined || String(v).trim() === '') ? null : Number(String(v).replace(',', '.'));
+      const vFin = num(row.existenciaFin), vIni = num(row.stockIni);
+      const pick = (x, y) => (x !== null && Number.isFinite(x)) ? x : y;
+      const qtyVal = mode === 'fin' ? pick(vFin, vIni) : pick(vIni, vFin);
 
       if (qtyVal === null || !Number.isFinite(qtyVal) || qtyVal < 0) {
         ops.skipped.push(`Fila ${row.rowNum} (${rnom}): cantidad no válida`);
