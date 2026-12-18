@@ -130,7 +130,7 @@ dialog input{width:100%}
   </div>
   <div class="f">
     <select id="gsMode" aria-label="Modo de importación">
-      <option value="fin">Al importar: ajustar según Existencia Final (col. I)</option>
+      <option value="fin">Al importar: ajustar según la columna Existencia Final</option>
       <option value="ini">Al importar: ajustar según Stock Inicial (col. C)</option>
     </select>
     <button class="p" id="gsImp">↓ Traer cambios de Sheets</button>
@@ -913,12 +913,12 @@ $('gsImp').onclick = async () => {
     ].join('\n');
 
     if (!ops.add.length && !ops.upd.length && !ops.del.length) {
-      renderGsStatus('Sin cambios nuevos en Google Sheets.', true);
+      renderGsStatus('Se leyeron ' + rows.length + ' filas, pero ninguna produjo cambios (' + ops.skipped.length + ' omitidas).', false);
       return alert(resumen + (ops.skipped.length ? '\n\nDetalles:\n' + ops.skipped.slice(0, 8).join('\n') : '\n\nEl inventario ya está al día.'));
     }
 
-    if (!confirm(resumen + '\n\n¿Aplicar estos cambios ahora?')) {
-      renderGsStatus('Importación cancelada.', null);
+    if (!confirm(resumen + '\n\nAceptar = IMPORTAR estos cambios.\nCancelar = NO importar nada.')) {
+      renderGsStatus('NO se importó nada (pulsaste Cancelar). Se habían leído ' + rows.length + ' filas: ' + ops.add.length + ' nuevos, ' + ops.upd.length + ' actualizados, ' + ops.del.length + ' a eliminar. Vuelve a pulsar "Traer cambios de Sheets" y elige Aceptar.', false);
       return;
     }
 
