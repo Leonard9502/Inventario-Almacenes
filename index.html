@@ -636,8 +636,7 @@ $('fx').onclick = () => flyer('x');
 $('hist').onchange = () => flyer(modo);
 $('copy').onclick = () => {
   const { cab, filas } = datos();
-  navigator.clipboard.writeText([cab, ...filas].map(f => f.join('	')).join('
-'))
+  navigator.clipboard.writeText([cab, ...filas].map(f => f.join('\t')).join('\n'))
     .then(() => alert('Tabla de ' + T[modo][1] + ' copiada'), () => alert('No se pudo copiar'));
 };
 
@@ -874,23 +873,14 @@ $('gsImp').onclick = async () => {
       `• Actualizados (nombre o stock): ${ops.upd.length}`,
       `• A eliminar: ${ops.del.length}`,
       `• Omitidos por error/conflicto: ${ops.skipped.length}`
-    ].join('
-');
+    ].join('\n');
 
     if (!ops.add.length && !ops.upd.length && !ops.del.length) {
       renderGsStatus('Sin cambios nuevos en Google Sheets.', true);
-      return alert(resumen + (ops.skipped.length ? '
-
-Detalles:
-' + ops.skipped.slice(0, 8).join('
-') : '
-
-El inventario ya está al día.'));
+      return alert(resumen + (ops.skipped.length ? '\n\nDetalles:\n' + ops.skipped.slice(0, 8).join('\n') : '\n\nEl inventario ya está al día.'));
     }
 
-    if (!confirm(resumen + '
-
-¿Aplicar estos cambios ahora?')) {
+    if (!confirm(resumen + '\n\n¿Aplicar estos cambios ahora?')) {
       renderGsStatus('Importación cancelada.', null);
       return;
     }
@@ -919,11 +909,7 @@ El inventario ya está al día.'));
 
     let msg = 'Cambios aplicados correctamente.';
     if (ops.skipped.length) {
-      msg += '
-
-Filas omitidas:
-' + ops.skipped.slice(0, 8).join('
-');
+      msg += '\n\nFilas omitidas:\n' + ops.skipped.slice(0, 8).join('\n');
     }
     if (autoIdsAssigned > 0) {
       msg += `
@@ -943,11 +929,9 @@ Se asignaron ${autoIdsAssigned} IDs nuevos automáticamente. Pulsa "Exportar alm
 // CSV (Compatible con 3 cols ID;Producto;Cantidad y 2 cols)
 // ======================================================
 $('csv').onclick = () => {
-  const t = 'ID;Producto;Cantidad
-' + S.prods.map(p =>
+  const t = 'ID;Producto;Cantidad\n' + S.prods.map(p =>
     `"${p.id.replace(/"/g, '""')}";"${p.n.replace(/"/g, '""')}";${String(fila(p).fin).replace('.', ',')}`
-  ).join('
-');
+  ).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + t], { type: 'text/csv' }));
   a.download = 'inventario-' + S.nom + '-' + hoy() + '.csv';
@@ -962,10 +946,9 @@ $('icsv').onchange = async e => {
   try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
   catch (x) { t = new TextDecoder('windows-1252').decode(buf); }
 
-  const L = t.split(/?
-/).filter(l => l.trim());
+  const L = t.split(/\r?\n/).filter(l => l.trim());
   const h = L[0] || '';
-  const sep = h.includes('	') ? '	' : h.includes(';') ? ';' : ',';
+  const sep = h.includes('\t') ? '\t' : h.includes(';') ? ';' : ',';
   const parseLine = l => {
     const c = (sep === ',' ? l.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g) : null);
     return (c ? c.map(x => x.replace(/,$/, '')) : l.split(sep))
@@ -1069,10 +1052,7 @@ function sync() {
       return estado('Sincronizado');
     }
     descargar();
-    if (confirm('Hay cambios aquí y también en la nube. Se descargó un respaldo de este aparato.
-
-Aceptar: usar los datos de la nube.
-Cancelar: conservar los de este aparato.')) {
+    if (confirm('Hay cambios aquí y también en la nube. Se descargó un respaldo de este aparato.\n\nAceptar: usar los datos de la nube.\nCancelar: conservar los de este aparato.')) {
       adoptar();
       return estado('Sincronizado');
     }
