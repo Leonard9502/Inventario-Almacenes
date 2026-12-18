@@ -41,6 +41,7 @@ dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);co
 dialog::backdrop{background:rgba(0,0,0,.45)}
 dialog label{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
 dialog input{width:100%}
+.tabs{display:flex;gap:6px;margin:12px 0}.tab{flex:1;font-weight:600}.tab.on{background:var(--main);color:#fff;border-color:var(--main)}[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -61,19 +62,15 @@ dialog input{width:100%}
 
 <div class="f">
   <select id="alm" aria-label="Almacén"></select>
-  <button id="ren" class="auto">Renombrar almacén</button>
   <label class="auto">Día <input type="date" id="fecha"></label>
 </div>
 
-<h2>Nuevo producto</h2>
-<div class="f">
-  <input id="pid" placeholder="ID (opcional, ej. P-001)" style="max-width:180px">
-  <input id="nom" placeholder="Nombre del producto">
-  <input id="ini" type="number" step="any" min="0" placeholder="Cantidad inicial" style="max-width:160px">
-  <button id="add" class="p auto">Agregar</button>
+<div class="tabs">
+  <button id="tabMov" class="tab on">Movimientos</button>
+  <button id="tabCfg" class="tab">Configuración</button>
 </div>
-<small>Si dejas el ID vacío, se asignará automáticamente el siguiente consecutivo (o el del otro almacén si ya existe con el mismo nombre).</small>
 
+<section id="pMov">
 <h2>Registrar movimiento</h2>
 <div class="f">
   <select id="prod"></select>
@@ -82,10 +79,12 @@ dialog input{width:100%}
     <option value="may">Venta mayorista</option>
     <option value="e">Entrada</option>
     <option value="ts">Traslado al otro almacén</option>
+    <option value="sd">Salida a otro destino</option>
   </select>
   <input id="cant" type="number" step="any" placeholder="Cantidad" style="max-width:140px">
   <button class="p auto" id="mov">Registrar</button>
 </div>
+<div class="f" id="notaRow" hidden><input id="nota" placeholder="Destino o nota (ej. Cliente Juan, Tienda Centro, merma)"></div>
 <small>Para corregir un error, registra la misma cantidad en negativo.</small>
 
 <div class="f" style="margin-top:14px">
@@ -98,6 +97,29 @@ dialog input{width:100%}
   <button class="p" id="cerrar">Cerrar el día</button>
   <button id="reabrir">Reabrir último cierre</button>
 </div>
+
+<h2>Flyers e historial</h2>
+<div class="f"><select id="hist"></select></div>
+<div class="f">
+  <button id="fv">Ventas y traslados</button>
+  <button id="fx">Flyer de existencia</button>
+  <button id="copy">Copiar tabla (con ID)</button>
+</div>
+<div id="out"></div>
+
+</section>
+
+<section id="pCfg" hidden>
+<h2>Almacén</h2>
+<div class="f"><button id="ren" class="auto">Renombrar almacén actual</button></div>
+<h2>Nuevo producto</h2>
+<div class="f">
+  <input id="pid" placeholder="ID (opcional, ej. P-001)" style="max-width:180px">
+  <input id="nom" placeholder="Nombre del producto">
+  <input id="ini" type="number" step="any" min="0" placeholder="Cantidad inicial" style="max-width:160px">
+  <button id="add" class="p auto">Agregar</button>
+</div>
+<small>Si dejas el ID vacío, se asignará automáticamente el siguiente consecutivo (o el del otro almacén si ya existe con el mismo nombre).</small>
 
 <h2>Google Sheets (Exportar y modificar inventario)</h2>
 <div class="card">
@@ -128,15 +150,6 @@ dialog input{width:100%}
   </details>
 </div>
 
-<h2>Flyers e historial</h2>
-<div class="f"><select id="hist"></select></div>
-<div class="f">
-  <button id="fv">Ventas y traslados</button>
-  <button id="fx">Flyer de existencia</button>
-  <button id="copy">Copiar tabla (con ID)</button>
-</div>
-<div id="out"></div>
-
 <h2>CSV y respaldo local</h2>
 <div class="f">
   <button id="csv">Exportar CSV (con ID)</button>
@@ -147,6 +160,8 @@ dialog input{width:100%}
   <button id="exp">Descargar respaldo JSON</button>
   <label>Restaurar JSON <input type="file" id="imp" accept=".json"></label>
 </div>
+
+</section>
 
 <dialog id="dlgEdit">
   <form id="fEdit" method="dialog">
@@ -320,11 +335,11 @@ const meta = () => { try { localStorage.setItem(SK, JSON.stringify(M)); } catch 
 const save = () => { local(); M.dirty = true; meta(); sync(); };
 const estado = t => $('nube').textContent = t;
 
-const calcFin = (st, m) => r(st + (m.e || 0) + (m.te || 0) - (m.may || 0) - (m.men || 0) - (m.ts || 0));
+const calcFin = (st, m) => r(st + (m.e || 0) + (m.te || 0) - (m.may || 0) - (m.men || 0) - (m.ts || 0) - (m.sd || 0));
 const fila = p => {
   const m = S.mov[p.id] || {};
-  const e = m.e || 0, may = m.may || 0, men = m.men || 0, te = m.te || 0, ts = m.ts || 0;
-  return { id: p.id, n: p.n, ini: p.stock, e, may, men, te, ts, fin: calcFin(p.stock, m) };
+  const e = m.e || 0, may = m.may || 0, men = m.men || 0, te = m.te || 0, ts = m.ts || 0, sd = m.sd || 0;
+  return { id: p.id, n: p.n, ini: p.stock, e, may, men, te, ts, sd, nt: m.nt || [], fin: calcFin(p.stock, m) };
 };
 
 function resolveIdForNew(almacen, nombre, manualId) {
@@ -355,11 +370,11 @@ function draw() {
     : S.prods;
 
   $('tabla').innerHTML =
-    '<tr><th>ID<th>Producto<th>Inicio<th>Entrada<th>Recibido<th>Enviado<th>Mayor<th>Menor<th>Final<th></tr>' +
+    '<tr><th>ID<th>Producto<th>Inicio<th>Entrada<th>Recibido<th>Enviado<th>Otro dest.<th>Mayor<th>Menor<th>Final<th></tr>' +
     (list.map(p => {
       const f = fila(p);
-      return `<tr><td><span class="idbadge">${esc(f.id)}</span><td>${esc(f.n)}<td>${f.ini}<td>${f.e}<td>${f.te}<td>${f.ts}<td>${f.may}<td>${f.men}<td class="${f.fin <= 0 ? 'w' : ''}"><b>${f.fin}</b><td><button data-ed="${esc(p.id)}" aria-label="Editar">✎</button> <button data-del="${esc(p.id)}" aria-label="Borrar">✕</button>`;
-    }).join('') || `<tr><td colspan="10">${S.prods.length ? 'Sin resultados para esa búsqueda.' : 'Agrega tu primer producto arriba.'}`);
+      return `<tr><td><span class="idbadge">${esc(f.id)}</span><td>${esc(f.n)}<td>${f.ini}<td>${f.e}<td>${f.te}<td>${f.ts}<td>${f.sd}<td>${f.may}<td>${f.men}<td class="${f.fin <= 0 ? 'w' : ''}"><b>${f.fin}</b><td><button data-ed="${esc(p.id)}" aria-label="Editar">✎</button> <button data-del="${esc(p.id)}" aria-label="Borrar">✕</button>`;
+    }).join('') || `<tr><td colspan="11">${S.prods.length ? 'Sin resultados para esa búsqueda.' : 'Agrega tu primer producto arriba.'}`);
 
   const prevHist = $('hist').value;
   $('hist').innerHTML =
@@ -407,6 +422,12 @@ $('mov').onclick = () => {
     return alert('No alcanza la existencia o la corrección es mayor que lo registrado.');
   }
 
+  if (t === 'sd') {
+    const nota = $('nota').value.trim();
+    if (q > 0 && !nota) return alert('Escribe el destino o una nota para esta salida.');
+    m.nt = [...(m.nt || []), { q, n: nota }];
+  }
+
   if (t === 'ts') {
     const o = R.alm[1 - R.act];
     let d = o.prods.find(x => x.id.toLowerCase() === p.id.toLowerCase()) ||
@@ -434,6 +455,7 @@ $('mov').onclick = () => {
 
   S.mov[p.id] = m;
   $('cant').value = '';
+  $('nota').value = '';
   save();
   draw();
 };
@@ -483,7 +505,7 @@ $('fEdit').onsubmit = e => {
   }
 
   const f = fila(editTarget);
-  if (r(newIni + f.e + f.te - f.may - f.men - f.ts) < 0) {
+  if (r(newIni + f.e + f.te - f.may - f.men - f.ts - f.sd) < 0) {
     return alert('La cantidad inicial no cubre las salidas registradas hoy.');
   }
 
@@ -535,7 +557,7 @@ $('reabrir').onclick = () => {
       S.prods.push(p);
     }
     p.stock = f.ini;
-    S.mov[f.id] = { e: f.e, may: f.may, men: f.men, te: f.te || 0, ts: f.ts || 0 };
+    S.mov[f.id] = { e: f.e, may: f.may, men: f.men, te: f.te || 0, ts: f.ts || 0, sd: f.sd || 0, nt: f.nt || [] };
   });
   save();
   draw();
@@ -548,7 +570,7 @@ const dia = () => {
 };
 let modo = 'v';
 const T = {
-  v: ['Ventas y traslados', 'ventas', ['ID', 'Producto', 'Minor.', 'Mayor.', 'Recib.', 'Enviado']],
+  v: ['Ventas y traslados', 'ventas', ['ID', 'Producto', 'Minor.', 'Mayor.', 'Recib.', 'Enviado', 'Otro d.']],
   x: ['Existencia real', 'existencia', ['ID', 'Producto', 'Existencia']]
 };
 const datos = () => {
@@ -557,18 +579,21 @@ const datos = () => {
     d,
     cab: T[modo][2],
     filas: modo === 'v'
-      ? F.filter(f => f.men || f.may || f.te || f.ts).map(f => [f.id, f.n, f.men, f.may, f.te || 0, f.ts || 0])
-      : F.map(f => [f.id, f.n, f.fin])
+      ? F.filter(f => f.men || f.may || f.te || f.ts || f.sd).map(f => [f.id, f.n, f.men, f.may, f.te || 0, f.ts || 0, f.sd || 0])
+      : F.map(f => [f.id, f.n, f.fin]),
+    notas: modo === 'v'
+      ? F.flatMap(f => (f.nt || []).map(t => `${f.n}: ${t.q} → ${t.n || 'sin nota'}`))
+      : []
   };
 };
 
 function flyer(m) {
   modo = m;
-  const { d, cab, filas } = datos();
+  const { d, cab, filas, notas } = datos();
   const c = document.createElement('canvas');
   const x = c.getContext('2d');
   c.width = 760;
-  c.height = 190 + Math.max(filas.length, 1) * 46;
+  c.height = 190 + Math.max(filas.length, 1) * 46 + (notas.length ? 70 + notas.length * 34 : 0);
 
   x.fillStyle = '#fff';
   x.fillRect(0, 0, 760, c.height);
@@ -585,10 +610,10 @@ function flyer(m) {
     if (boldId) x.font = 'bold 20px monospace';
     x.fillText(String(a[0]), 24, y, 86);
     if (boldId) x.font = '22px system-ui';
-    x.fillText(String(a[1]), 118, y, m === 'x' ? 480 : 250);
+    x.fillText(String(a[1]), 118, y, m === 'x' ? 480 : 200);
     x.textAlign = 'right';
     a.slice(2).forEach((v, i) => {
-      x.fillText(String(v), m === 'x' ? 736 : [450, 545, 640, 736][i], y, 86);
+      x.fillText(String(v), m === 'x' ? 736 : [430, 505, 580, 655, 736][i], y, m === 'x' ? 86 : 72);
     });
   };
 
@@ -609,6 +634,17 @@ function flyer(m) {
     x.textAlign = 'left';
     x.font = '22px system-ui';
     x.fillText('Sin movimientos registrados', 24, 200);
+  }
+
+  if (notas.length) {
+    let y = 168 + Math.max(filas.length, 1) * 46 + 44;
+    x.textAlign = 'left';
+    x.fillStyle = '#0f6b57';
+    x.font = 'bold 21px system-ui';
+    x.fillText('Salidas a otros destinos', 24, y);
+    x.fillStyle = '#16302b';
+    x.font = '20px system-ui';
+    notas.forEach(t => { y += 34; x.fillText('• ' + t, 24, y, 712); });
   }
 
   const url = c.toDataURL();
@@ -770,8 +806,8 @@ $('gsExpAll').onclick = async () => {
     const almacenes = R.alm.map(a => {
       const filas = a.prods.map(p => {
         const m = a.mov[p.id] || {};
-        const e = m.e || 0, may = m.may || 0, men = m.men || 0, te = m.te || 0, ts = m.ts || 0;
-        return { id: p.id, n: p.n, ini: p.stock, e, may, men, te, ts, fin: calcFin(p.stock, m) };
+        const e = m.e || 0, may = m.may || 0, men = m.men || 0, te = m.te || 0, ts = m.ts || 0, sd = m.sd || 0;
+        return { id: p.id, n: p.n, ini: p.stock, e, may, men, te, ts, sd, fin: calcFin(p.stock, m) };
       });
       return { nom: a.nom, fecha: a.fecha, filas, hist: a.hist };
     });
@@ -844,7 +880,7 @@ $('gsImp').onclick = async () => {
         seenIds.add(existing.id);
 
         const f = fila(existing);
-        const netMov = r(f.e + f.te - f.may - f.men - f.ts);
+        const netMov = r(f.e + f.te - f.may - f.men - f.ts - (f.sd || 0));
         const newStock = mode === 'fin' ? r(qtyVal - netMov) : r(qtyVal);
 
         if (newStock < 0 || r(newStock + netMov) < 0) {
@@ -1129,6 +1165,16 @@ draw();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js');
 }
+
+const tab = t => {
+  $('pMov').hidden = t !== 'mov';
+  $('pCfg').hidden = t !== 'cfg';
+  $('tabMov').classList.toggle('on', t === 'mov');
+  $('tabCfg').classList.toggle('on', t === 'cfg');
+};
+$('tabMov').onclick = () => tab('mov');
+$('tabCfg').onclick = () => tab('cfg');
+$('tipo').onchange = () => { $('notaRow').hidden = $('tipo').value !== 'sd'; };
 </script>
 </body>
 </html>
