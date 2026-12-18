@@ -1,0 +1,1180 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inventario diario</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0f6b57">
+<style>
+:root{--bg:#eef2f0;--card:#fff;--ink:#16302b;--muted:#5a706b;--line:#c9d6d1;--main:#0f6b57;--warn:#a93a2c;--ok:#1b7a46;--chip:#e2ece8}
+@media(prefers-color-scheme:dark){:root{--bg:#10201c;--card:#182d28;--ink:#e6f0ec;--muted:#9cb3ac;--line:#35514a;--main:#2f9e82;--warn:#ee8676;--ok:#56c285;--chip:#213a34;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;max-width:960px;margin:auto}
+h1{font-size:22px;margin:4px 0}
+h2{font-size:17px;margin:18px 0 6px}
+small,.muted{color:var(--muted)}
+input,button,select{font:inherit;padding:9px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{cursor:pointer}
+button:disabled{opacity:.55;cursor:not-allowed}
+.p{background:var(--main);color:#fff;border-color:var(--main)}
+.d{background:var(--warn);color:#fff;border-color:var(--warn)}
+.f{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
+.f>*{flex:1;min-width:100px}
+.f .auto{flex:0 0 auto;min-width:auto}
+.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.status{font-size:13px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin:10px 0}
+.s{overflow-x:auto;background:var(--card);border-radius:8px;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+td:nth-child(2){white-space:normal;min-width:140px}
+.idbadge{display:inline-block;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;font-weight:700;padding:2px 6px;border-radius:4px;background:var(--chip);color:var(--ink)}
+td button{padding:3px 8px}
+.w{color:var(--warn)}
+.ok{color:var(--ok)}
+canvas{max-width:100%;border:1px solid var(--line);margin-top:8px}
+details summary{cursor:pointer;font-weight:600;padding:4px 0}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);padding:16px;width:min(420px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog label{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
+dialog input{width:100%}
+.tabs{display:flex;gap:6px;margin:12px 0}.tab{flex:1;font-weight:600}.tab.on{background:var(--main);color:#fff;border-color:var(--main)}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>Inventario diario</h1>
+  <div class="status">
+    <span id="net"></span> · <span id="nube">Nube sin configurar</span>
+    <button id="salir" class="auto" style="padding:3px 8px;font-size:12px;margin-left:6px" hidden>Cerrar sesión</button>
+  </div>
+</div>
+
+<div class="f" id="login" hidden>
+  <input id="mail" type="email" placeholder="Correo">
+  <input id="clave" type="password" placeholder="Contraseña">
+  <button id="entrar" class="p">Entrar</button>
+</div>
+
+<div class="f">
+  <select id="alm" aria-label="Almacén"></select>
+  <label class="auto">Día <input type="date" id="fecha"></label>
+</div>
+
+<div class="tabs">
+  <button id="tabMov" class="tab on">Movimientos</button>
+  <button id="tabCfg" class="tab">Configuración</button>
+</div>
+
+<section id="pMov">
+<h2>Registrar movimiento</h2>
+<div class="f">
+  <select id="prod"></select>
+  <select id="tipo">
+    <option value="men">Venta minorista</option>
+    <option value="may">Venta mayorista</option>
+    <option value="e">Entrada</option>
+    <option value="ts">Traslado al otro almacén</option>
+    <option value="sd">Salida a otro destino</option>
+  </select>
+  <input id="cant" type="number" step="any" placeholder="Cantidad" style="max-width:140px">
+  <button class="p auto" id="mov">Registrar</button>
+</div>
+<div class="f" id="notaRow" hidden><input id="nota" placeholder="Destino o nota (ej. Cliente Juan, Tienda Centro, merma)"></div>
+<small>Para corregir un error, registra la misma cantidad en negativo.</small>
+
+<div class="f" style="margin-top:14px">
+  <input id="buscar" type="search" placeholder="Buscar por ID o nombre de producto...">
+</div>
+
+<div class="s"><table id="tabla"></table></div>
+
+<div class="f">
+  <button class="p" id="cerrar">Cerrar el día</button>
+  <button id="reabrir">Reabrir último cierre</button>
+</div>
+
+<h2>Flyers e historial</h2>
+<div class="f"><select id="hist"></select></div>
+<div class="f">
+  <button id="fv">Ventas y traslados</button>
+  <button id="fx">Flyer de existencia</button>
+  <button id="copy">Copiar tabla (con ID)</button>
+</div>
+<div id="out"></div>
+
+</section>
+
+<section id="pCfg" hidden>
+<h2>Almacén</h2>
+<div class="f"><button id="ren" class="auto">Renombrar almacén actual</button></div>
+<h2>Nuevo producto</h2>
+<div class="f">
+  <input id="pid" placeholder="ID (opcional, ej. P-001)" style="max-width:180px">
+  <input id="nom" placeholder="Nombre del producto">
+  <input id="ini" type="number" step="any" min="0" placeholder="Cantidad inicial" style="max-width:160px">
+  <button id="add" class="p auto">Agregar</button>
+</div>
+<small>Si dejas el ID vacío, se asignará automáticamente el siguiente consecutivo (o el del otro almacén si ya existe con el mismo nombre).</small>
+
+<h2>Google Sheets (Exportar y modificar inventario)</h2>
+<div class="card">
+  <div id="gsEstado" class="status" style="margin-bottom:8px">Google Sheets sin configurar</div>
+  <div class="f">
+    <button class="p" id="gsExpOne">↑ Exportar almacén a Sheets</button>
+    <button id="gsExpAll">↑ Exportar todo + Historial</button>
+  </div>
+  <div class="f">
+    <select id="gsMode" aria-label="Modo de importación">
+      <option value="fin">Al importar: ajustar según Existencia Final (col. I)</option>
+      <option value="ini">Al importar: ajustar según Stock Inicial (col. C)</option>
+    </select>
+    <button class="p" id="gsImp">↓ Traer cambios de Sheets</button>
+  </div>
+  <small>Edita nombres, cantidades o agrega filas nuevas directamente en Google Sheets. Los productos existentes se vinculan por su <b>ID</b> para evitar duplicados. Para eliminar un producto desde Sheets, escribe <b>BORRAR</b> en la columna <i>Accion</i>.</small>
+
+  <details id="gsBox" style="margin-top:10px">
+    <summary>Configurar conexión con Google Sheets</summary>
+    <div class="f">
+      <input id="gsUrl" type="url" placeholder="URL de la aplicación web de Apps Script (https://script.google.com/macros/s/.../exec)">
+    </div>
+    <div class="f">
+      <input id="gsTok" type="password" placeholder="Token secreto (debe coincidir con TOKEN en Apps Script)">
+      <button id="gsSave" class="p auto">Guardar</button>
+      <button id="gsTest" class="auto">Probar conexión</button>
+    </div>
+  </details>
+</div>
+
+<h2>CSV y respaldo local</h2>
+<div class="f">
+  <button id="csv">Exportar CSV (con ID)</button>
+  <label>Importar CSV <input type="file" id="icsv" accept=".csv,.txt,.tsv"></label>
+</div>
+<small>CSV compatible con 3 columnas (ID, Producto, Cantidad) o 2 columnas (Producto, Cantidad).</small>
+<div class="f">
+  <button id="exp">Descargar respaldo JSON</button>
+  <label>Restaurar JSON <input type="file" id="imp" accept=".json"></label>
+</div>
+
+</section>
+
+<dialog id="dlgEdit">
+  <form id="fEdit" method="dialog">
+    <h2 style="margin-top:0">Editar producto</h2>
+    <label for="edId">ID del producto</label>
+    <input id="edId" required>
+    <label for="edNom">Nombre</label>
+    <input id="edNom" required>
+    <label for="edIni">Cantidad inicial del día</label>
+    <input id="edIni" type="number" step="any" min="0" required>
+    <div class="f" style="margin-top:14px">
+      <button type="button" id="edCancel">Cancelar</button>
+      <button type="submit" class="p">Guardar cambios</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="config.js"></script>
+<script>
+const $ = i => document.getElementById(i);
+const K = 'inventario-v1';
+const SK = 'inventario-sync';
+const GSK = 'inventario-gsheets';
+
+const hoy = () => {
+  const d = new Date();
+  return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+};
+const nuevo = nom => ({ nom, prods: [], mov: {}, hist: [], fecha: hoy() });
+const esc = t => String(t).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+const r = n => Math.round(n * 1000) / 1000;
+const normId = id => String(id || '').trim().toUpperCase();
+const isLegacyId = id => !id || /^\d{10,}(-\d+)?$/.test(String(id).trim());
+
+function nextIdFromData(data) {
+  let maxNum = 0;
+  const check = id => {
+    const m = /^P-(\d+)$/i.exec(String(id || '').trim());
+    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  };
+  data.alm.forEach(a => {
+    (a.prods || []).forEach(p => check(p.id));
+    (a.hist || []).forEach(h => (h.filas || []).forEach(f => check(f.id)));
+  });
+  return 'P-' + String(maxNum + 1).padStart(3, '0');
+}
+
+function migrar(raw) {
+  const d = raw.alm ? raw : { act: 0, alm: [{ nom: 'Almacén 1', ...raw }, nuevo('Almacén 2')] };
+  let changed = !raw.alm;
+
+  // Normalizar estructura básica
+  d.alm.forEach((a, idx) => {
+    if (!a.nom) a.nom = 'Almacén ' + (idx + 1);
+    if (!Array.isArray(a.prods)) a.prods = [];
+    if (!a.mov || typeof a.mov !== 'object') a.mov = {};
+    if (!Array.isArray(a.hist)) a.hist = [];
+    if (!a.fecha) a.fecha = hoy();
+  });
+
+  // Recolectar IDs válidos existentes y máximo consecutivo
+  let maxNum = 0;
+  const nameToId = new Map();
+  const trackId = (id, name) => {
+    const nid = normId(id);
+    if (!isLegacyId(nid)) {
+      const m = /^P-(\d+)$/.exec(nid);
+      if (m) maxNum = Math.max(maxNum, Number(m[1]));
+      if (name && !nameToId.has(name.toLowerCase())) nameToId.set(name.toLowerCase(), nid);
+    }
+  };
+  d.alm.forEach(a => {
+    a.prods.forEach(p => trackId(p.id, p.n));
+    a.hist.forEach(h => (h.filas || []).forEach(f => trackId(f.id, f.n)));
+  });
+
+  const allocId = name => {
+    const key = String(name || '').trim().toLowerCase();
+    if (key && nameToId.has(key)) return nameToId.get(key);
+    maxNum++;
+    const nid = 'P-' + String(maxNum).padStart(3, '0');
+    if (key) nameToId.set(key, nid);
+    return nid;
+  };
+
+  // Migrar IDs antiguos (Date.now) a P-001, P-002... conservando vínculo entre almacenes e historial
+  d.alm.forEach(a => {
+    const oldToNew = new Map();
+    const usedInAlm = new Set(a.prods.filter(p => !isLegacyId(p.id)).map(p => normId(p.id)));
+
+    a.prods.forEach(p => {
+      const oldId = String(p.id || '');
+      if (isLegacyId(oldId)) {
+        let nid = allocId(p.n);
+        while (usedInAlm.has(nid)) {
+          maxNum++;
+          nid = 'P-' + String(maxNum).padStart(3, '0');
+        }
+        usedInAlm.add(nid);
+        oldToNew.set(oldId, nid);
+        p.id = nid;
+        changed = true;
+      } else {
+        const nid = normId(oldId);
+        if (nid !== oldId) {
+          oldToNew.set(oldId, nid);
+          p.id = nid;
+          changed = true;
+        }
+      }
+    });
+
+    if (oldToNew.size) {
+      const newMov = {};
+      Object.keys(a.mov).forEach(k => {
+        const nk = oldToNew.get(k) || k;
+        newMov[nk] = a.mov[k];
+      });
+      a.mov = newMov;
+    }
+
+    a.hist.forEach(h => {
+      (h.filas || []).forEach(f => {
+        const oldId = String(f.id || '');
+        if (oldToNew.has(oldId)) {
+          f.id = oldToNew.get(oldId);
+          changed = true;
+        } else if (isLegacyId(oldId)) {
+          f.id = allocId(f.n);
+          changed = true;
+        } else {
+          const nid = normId(oldId);
+          if (nid !== oldId) { f.id = nid; changed = true; }
+        }
+      });
+    });
+  });
+
+  return { data: d, changed };
+}
+
+let R = { act: 0, alm: [nuevo('Almacén 1'), nuevo('Almacén 2')] };
+let S;
+let migratedOnLoad = false;
+
+try {
+  const g = JSON.parse(localStorage.getItem(K));
+  if (g) {
+    const res = migrar(g);
+    R = res.data;
+    migratedOnLoad = res.changed;
+  }
+} catch (e) {
+  alert('No se pudieron leer los datos guardados');
+}
+
+const local = () => {
+  try { localStorage.setItem(K, JSON.stringify(R)); }
+  catch (e) { alert('No se pudo guardar. Descarga un respaldo.'); }
+};
+
+S = R.alm[R.act] || R.alm[0];
+if (migratedOnLoad) local();
+
+let M, db, user, remoto, conectado = false, ocupado = false;
+try { M = JSON.parse(localStorage.getItem(SK)); } catch (e) {}
+const meta = () => { try { localStorage.setItem(SK, JSON.stringify(M)); } catch (e) {} };
+const save = () => { local(); M.dirty = true; meta(); sync(); };
+const estado = t => $('nube').textContent = t;
+
+const calcFin = (st, m) => r(st + (m.e || 0) + (m.te || 0) - (m.may || 0) - (m.men || 0) - (m.ts || 0) - (m.sd || 0));
+const fila = p => {
+  const m = S.mov[p.id] || {};
+  const e = m.e || 0, may = m.may || 0, men = m.men || 0, te = m.te || 0, ts = m.ts || 0, sd = m.sd || 0;
+  return { id: p.id, n: p.n, ini: p.stock, e, may, men, te, ts, sd, nt: m.nt || [], fin: calcFin(p.stock, m) };
+};
+
+function resolveIdForNew(almacen, nombre, manualId) {
+  const cleanManual = normId(manualId);
+  if (cleanManual) return cleanManual;
+  const otro = R.alm.find(a => a !== almacen);
+  if (otro) {
+    const match = otro.prods.find(x => x.n.toLowerCase() === nombre.toLowerCase());
+    if (match && !almacen.prods.some(p => p.id.toLowerCase() === match.id.toLowerCase())) {
+      return match.id;
+    }
+  }
+  return nextIdFromData(R);
+}
+
+function draw() {
+  $('alm').innerHTML = R.alm.map((a, i) => `<option value="${i}">${esc(a.nom)}</option>`).join('');
+  $('alm').value = R.act;
+  $('fecha').value = S.fecha;
+
+  const sel = $('prod').value;
+  $('prod').innerHTML = S.prods.map(p => `<option value="${esc(p.id)}">[${esc(p.id)}] ${esc(p.n)}</option>`).join('');
+  if (S.prods.some(p => p.id === sel)) $('prod').value = sel;
+
+  const q = ($('buscar').value || '').trim().toLowerCase();
+  const list = q
+    ? S.prods.filter(p => p.id.toLowerCase().includes(q) || p.n.toLowerCase().includes(q))
+    : S.prods;
+
+  $('tabla').innerHTML =
+    '<tr><th>ID<th>Producto<th>Inicio<th>Entrada<th>Recibido<th>Enviado<th>Otro dest.<th>Mayor<th>Menor<th>Final<th></tr>' +
+    (list.map(p => {
+      const f = fila(p);
+      return `<tr><td><span class="idbadge">${esc(f.id)}</span><td>${esc(f.n)}<td>${f.ini}<td>${f.e}<td>${f.te}<td>${f.ts}<td>${f.sd}<td>${f.may}<td>${f.men}<td class="${f.fin <= 0 ? 'w' : ''}"><b>${f.fin}</b><td><button data-ed="${esc(p.id)}" aria-label="Editar">✎</button> <button data-del="${esc(p.id)}" aria-label="Borrar">✕</button>`;
+    }).join('') || `<tr><td colspan="11">${S.prods.length ? 'Sin resultados para esa búsqueda.' : 'Agrega tu primer producto arriba.'}`);
+
+  const prevHist = $('hist').value;
+  $('hist').innerHTML =
+    '<option value="-1">Día abierto (sin cerrar)</option>' +
+    S.hist.map((h, i) => `<option value="${i}">${h.fecha}</option>`).reverse().join('');
+  if (prevHist && [...$('hist').options].some(o => o.value === prevHist)) $('hist').value = prevHist;
+}
+
+$('buscar').oninput = draw;
+$('fecha').onchange = e => { S.fecha = e.target.value || hoy(); save(); };
+
+$('add').onclick = () => {
+  const n = $('nom').value.trim();
+  const rawQ = $('ini').value.trim();
+  const q = rawQ === '' ? 0 : Number(rawQ);
+  const manualId = normId($('pid').value);
+
+  if (!n || !Number.isFinite(q) || q < 0) {
+    return alert('Escribe el nombre del producto y una cantidad válida (0 o mayor).');
+  }
+  if (S.prods.some(p => p.n.toLowerCase() === n.toLowerCase())) {
+    return alert('Ya existe un producto con ese nombre en este almacén.');
+  }
+  const id = resolveIdForNew(S, n, manualId);
+  if (S.prods.some(p => p.id.toLowerCase() === id.toLowerCase())) {
+    return alert('El ID "' + id + '" ya está asignado a otro producto en este almacén.');
+  }
+  S.prods.push({ id, n, stock: r(q) });
+  $('pid').value = '';
+  $('nom').value = '';
+  $('ini').value = '';
+  save();
+  draw();
+};
+
+$('mov').onclick = () => {
+  const p = S.prods.find(p => p.id === $('prod').value);
+  const t = $('tipo').value;
+  const q = Number($('cant').value);
+  if (!p || !Number.isFinite(q) || !q) return alert('Elige producto y cantidad válida.');
+
+  const m = { ...S.mov[p.id] };
+  m[t] = r((m[t] || 0) + q);
+  if (m[t] < 0 || calcFin(p.stock, m) < 0) {
+    return alert('No alcanza la existencia o la corrección es mayor que lo registrado.');
+  }
+
+  if (t === 'sd') {
+    const nota = $('nota').value.trim();
+    if (q > 0 && !nota) return alert('Escribe el destino o una nota para esta salida.');
+    m.nt = [...(m.nt || []), { q, n: nota }];
+  }
+
+  if (t === 'ts') {
+    const o = R.alm[1 - R.act];
+    let d = o.prods.find(x => x.id.toLowerCase() === p.id.toLowerCase()) ||
+            o.prods.find(x => x.n.toLowerCase() === p.n.toLowerCase());
+    const avisoFecha = S.fecha !== o.fecha
+      ? `
+
+⚠ Aviso: ${S.nom} está en ${S.fecha} y ${o.nom} está en ${o.fecha}.`
+      : '';
+    if (!confirm(`${q} de [${p.id}] ${p.n}: ${S.nom} → ${o.nom}.${avisoFecha}
+
+¿Confirmar traslado?`)) return;
+
+    const dm = { ...(d && o.mov[d.id]) };
+    dm.te = r((dm.te || 0) + q);
+    if (dm.te < 0 || calcFin(d ? d.stock : 0, dm) < 0) {
+      return alert('El otro almacén ya no tiene esa cantidad.');
+    }
+    if (!d) {
+      d = { id: p.id, n: p.n, stock: 0 };
+      o.prods.push(d);
+    }
+    o.mov[d.id] = dm;
+  }
+
+  S.mov[p.id] = m;
+  $('cant').value = '';
+  $('nota').value = '';
+  save();
+  draw();
+};
+
+// Edición con modal <dialog>
+let editTarget = null;
+$('tabla').onclick = e => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const b = btn.dataset;
+  const p = S.prods.find(x => x.id === (b.ed || b.del));
+  if (!p) return;
+
+  if (b.del) {
+    if (!confirm(`¿Borrar [${p.id}] ${p.n}? Sus días cerrados se conservan.`)) return;
+    S.prods = S.prods.filter(x => x !== p);
+    delete S.mov[p.id];
+    save();
+    draw();
+  } else {
+    editTarget = p;
+    $('edId').value = p.id;
+    $('edNom').value = p.n;
+    $('edIni').value = p.stock;
+    $('dlgEdit').showModal();
+  }
+};
+
+$('edCancel').onclick = () => $('dlgEdit').close();
+
+$('fEdit').onsubmit = e => {
+  e.preventDefault();
+  if (!editTarget) return;
+  const newId = normId($('edId').value);
+  const newNom = $('edNom').value.trim();
+  const newIni = Number($('edIni').value);
+
+  if (!newId) return alert('El ID no puede quedar vacío.');
+  if (!newNom) return alert('El nombre no puede quedar vacío.');
+  if (!Number.isFinite(newIni) || newIni < 0) return alert('Cantidad inicial no válida.');
+
+  if (S.prods.some(x => x !== editTarget && x.id.toLowerCase() === newId.toLowerCase())) {
+    return alert('Ya existe otro producto con el ID ' + newId);
+  }
+  if (S.prods.some(x => x !== editTarget && x.n.toLowerCase() === newNom.toLowerCase())) {
+    return alert('Ya existe otro producto con ese nombre.');
+  }
+
+  const f = fila(editTarget);
+  if (r(newIni + f.e + f.te - f.may - f.men - f.ts - f.sd) < 0) {
+    return alert('La cantidad inicial no cubre las salidas registradas hoy.');
+  }
+
+  const oldId = editTarget.id;
+  if (newId !== oldId) {
+    if (S.mov[oldId]) {
+      S.mov[newId] = S.mov[oldId];
+      delete S.mov[oldId];
+    }
+    editTarget.id = newId;
+  }
+  editTarget.n = newNom;
+  editTarget.stock = r(newIni);
+
+  $('dlgEdit').close();
+  editTarget = null;
+  save();
+  draw();
+};
+
+$('cerrar').onclick = () => {
+  if (!S.prods.length) return;
+  if (S.hist.some(h => h.fecha === S.fecha)) return alert('Ese día ya está cerrado. Cambia la fecha.');
+  if (!confirm('¿Cerrar el día ' + S.fecha + '?')) return;
+  S.hist.push({ fecha: S.fecha, filas: S.prods.map(fila) });
+  S.prods.forEach(p => p.stock = fila(p).fin);
+  S.mov = {};
+  const d = new Date(S.fecha + 'T12:00');
+  d.setDate(d.getDate() + 1);
+  S.fecha = d.toISOString().slice(0, 10);
+  save();
+  draw();
+  $('hist').value = String(S.hist.length - 1);
+  flyer('v');
+};
+
+$('reabrir').onclick = () => {
+  const h = S.hist.at(-1);
+  if (!h) return;
+  if (Object.keys(S.mov).length) return alert('Ya hay movimientos en el día nuevo.');
+  if (!confirm('¿Reabrir ' + h.fecha + '?')) return;
+  S.hist.pop();
+  S.fecha = h.fecha;
+  S.mov = {};
+  h.filas.forEach(f => {
+    let p = S.prods.find(x => x.id === f.id);
+    if (!p) {
+      p = { id: f.id, n: f.n, stock: f.ini };
+      S.prods.push(p);
+    }
+    p.stock = f.ini;
+    S.mov[f.id] = { e: f.e, may: f.may, men: f.men, te: f.te || 0, ts: f.ts || 0, sd: f.sd || 0, nt: f.nt || [] };
+  });
+  save();
+  draw();
+};
+
+// Flyers y tabla copiable
+const dia = () => {
+  const i = +$('hist').value;
+  return i < 0 ? { fecha: S.fecha, filas: S.prods.map(fila) } : S.hist[i];
+};
+let modo = 'v';
+const T = {
+  v: ['Ventas y traslados', 'ventas', ['ID', 'Producto', 'Minor.', 'Mayor.', 'Recib.', 'Enviado', 'Otro d.']],
+  x: ['Existencia real', 'existencia', ['ID', 'Producto', 'Existencia']]
+};
+const datos = () => {
+  const d = dia(), F = d.filas;
+  return {
+    d,
+    cab: T[modo][2],
+    filas: modo === 'v'
+      ? F.filter(f => f.men || f.may || f.te || f.ts || f.sd).map(f => [f.id, f.n, f.men, f.may, f.te || 0, f.ts || 0, f.sd || 0])
+      : F.map(f => [f.id, f.n, f.fin]),
+    notas: modo === 'v'
+      ? F.flatMap(f => (f.nt || []).map(t => `${f.n}: ${t.q} → ${t.n || 'sin nota'}`))
+      : []
+  };
+};
+
+function flyer(m) {
+  modo = m;
+  const { d, cab, filas, notas } = datos();
+  const c = document.createElement('canvas');
+  const x = c.getContext('2d');
+  c.width = 760;
+  c.height = 190 + Math.max(filas.length, 1) * 46 + (notas.length ? 70 + notas.length * 34 : 0);
+
+  x.fillStyle = '#fff';
+  x.fillRect(0, 0, 760, c.height);
+  x.fillStyle = '#0f6b57';
+  x.fillRect(0, 0, 760, 110);
+  x.fillStyle = '#fff';
+  x.font = 'bold 34px system-ui';
+  x.fillText(T[m][0], 24, 52);
+  x.font = '22px system-ui';
+  x.fillText(S.nom + '  ·  ' + d.fecha, 24, 90, 712);
+
+  const linea = (a, y, boldId) => {
+    x.textAlign = 'left';
+    if (boldId) x.font = 'bold 20px monospace';
+    x.fillText(String(a[0]), 24, y, 86);
+    if (boldId) x.font = '22px system-ui';
+    x.fillText(String(a[1]), 118, y, m === 'x' ? 480 : 200);
+    x.textAlign = 'right';
+    a.slice(2).forEach((v, i) => {
+      x.fillText(String(v), m === 'x' ? 736 : [430, 505, 580, 655, 736][i], y, m === 'x' ? 86 : 72);
+    });
+  };
+
+  x.fillStyle = '#16302b';
+  x.font = 'bold 21px system-ui';
+  linea(cab, 150, false);
+
+  filas.forEach((f, i) => {
+    if (i % 2 === 0) {
+      x.fillStyle = '#eef2f0';
+      x.fillRect(0, 168 + i * 46, 760, 46);
+    }
+    x.fillStyle = '#16302b';
+    linea(f, 200 + i * 46, true);
+  });
+
+  if (!filas.length) {
+    x.textAlign = 'left';
+    x.font = '22px system-ui';
+    x.fillText('Sin movimientos registrados', 24, 200);
+  }
+
+  if (notas.length) {
+    let y = 168 + Math.max(filas.length, 1) * 46 + 44;
+    x.textAlign = 'left';
+    x.fillStyle = '#0f6b57';
+    x.font = 'bold 21px system-ui';
+    x.fillText('Salidas a otros destinos', 24, y);
+    x.fillStyle = '#16302b';
+    x.font = '20px system-ui';
+    notas.forEach(t => { y += 34; x.fillText('• ' + t, 24, y, 712); });
+  }
+
+  const url = c.toDataURL();
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${T[m][1]}-${S.nom}-${d.fecha}.png`;
+  a.textContent = 'Descargar flyer';
+  a.style.cssText = 'display:block;color:var(--main);padding:8px 0';
+  $('out').replaceChildren(c, a);
+
+  if (navigator.canShare) {
+    c.toBlob(async z => {
+      const file = new File([z], a.download, { type: 'image/png' });
+      if (!navigator.canShare({ files: [file] })) return;
+      const b = document.createElement('button');
+      b.textContent = 'Compartir flyer';
+      b.onclick = () => navigator.share({ files: [file] }).catch(() => {});
+      $('out').append(b);
+    });
+  }
+}
+
+$('fv').onclick = () => flyer('v');
+$('fx').onclick = () => flyer('x');
+$('hist').onchange = () => flyer(modo);
+$('copy').onclick = () => {
+  const { cab, filas } = datos();
+  navigator.clipboard.writeText([cab, ...filas].map(f => f.join('\t')).join('\n'))
+    .then(() => alert('Tabla de ' + T[modo][1] + ' copiada'), () => alert('No se pudo copiar'));
+};
+
+// Cambio y renombrado de almacén
+$('alm').onchange = e => {
+  R.act = +e.target.value;
+  S = R.alm[R.act];
+  $('out').replaceChildren();
+  local();
+  draw();
+};
+$('ren').onclick = () => {
+  const n = prompt('Nombre del almacén', S.nom);
+  if (n && n.trim()) {
+    S.nom = n.trim();
+    save();
+    draw();
+  }
+};
+
+// ======================================================
+// INTEGRACIÓN CON GOOGLE SHEETS (Apps Script Web App)
+// ======================================================
+let GS = { url: '', token: '' };
+try {
+  const savedGs = JSON.parse(localStorage.getItem(GSK));
+  if (savedGs) GS = { ...GS, ...savedGs };
+} catch (e) {}
+if (!GS.url && window.GS && window.GS.url) {
+  GS = { url: window.GS.url, token: window.GS.token || '' };
+}
+
+function renderGsStatus(msg, ok) {
+  const el = $('gsEstado');
+  el.textContent = msg;
+  el.className = 'status' + (ok === true ? ' ok' : ok === false ? ' w' : '');
+}
+
+function initGsUI() {
+  $('gsUrl').value = GS.url || '';
+  $('gsTok').value = GS.token || '';
+  if (GS.url && GS.token) {
+    renderGsStatus('Google Sheets configurado y listo', true);
+  } else {
+    renderGsStatus('Google Sheets sin configurar (abre la configuración abajo)', null);
+  }
+}
+
+function setGsBusy(busy) {
+  ['gsExpOne', 'gsExpAll', 'gsImp', 'gsTest'].forEach(id => $(id).disabled = busy);
+}
+
+function requireGsConfig() {
+  if (!GS.url || !GS.token) {
+    $('gsBox').open = true;
+    alert('Primero configura la URL de Apps Script y el Token secreto en "Configurar conexión con Google Sheets".');
+    return false;
+  }
+  if (!navigator.onLine) {
+    alert('Necesitas conexión a internet para comunicarte con Google Sheets.');
+    return false;
+  }
+  return true;
+}
+
+$('gsSave').onclick = () => {
+  GS.url = $('gsUrl').value.trim();
+  GS.token = $('gsTok').value.trim();
+  try { localStorage.setItem(GSK, JSON.stringify(GS)); } catch (e) {}
+  initGsUI();
+  alert('Configuración de Google Sheets guardada.');
+};
+
+$('gsTest').onclick = async () => {
+  GS.url = $('gsUrl').value.trim();
+  GS.token = $('gsTok').value.trim();
+  if (!requireGsConfig()) return;
+  try { localStorage.setItem(GSK, JSON.stringify(GS)); } catch (e) {}
+  setGsBusy(true);
+  renderGsStatus('Probando conexión con Google Sheets…', null);
+  try {
+    const u = `${GS.url}?action=ping&token=${encodeURIComponent(GS.token)}`;
+    const res = await fetch(u);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Error de respuesta');
+    renderGsStatus('Conectado a: ' + data.spreadsheet, true);
+    alert('Conexión exitosa con la hoja "' + data.spreadsheet + '".');
+  } catch (err) {
+    renderGsStatus('Error de conexión: ' + err.message, false);
+    alert('No se pudo conectar: ' + err.message);
+  } finally {
+    setGsBusy(false);
+  }
+};
+
+async function gsPost(payload) {
+  const res = await fetch(GS.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ token: GS.token, ...payload })
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'Error en Google Sheets');
+  return data;
+}
+
+$('gsExpOne').onclick = async () => {
+  if (!requireGsConfig()) return;
+  setGsBusy(true);
+  renderGsStatus('Exportando ' + S.nom + ' a Google Sheets…', null);
+  try {
+    const data = await gsPost({
+      action: 'export_warehouse',
+      almacen: { nom: S.nom, fecha: S.fecha, filas: S.prods.map(fila) }
+    });
+    renderGsStatus(data.message, true);
+    alert(data.message);
+  } catch (err) {
+    renderGsStatus('Error al exportar: ' + err.message, false);
+    alert('Error al exportar: ' + err.message);
+  } finally {
+    setGsBusy(false);
+  }
+};
+
+$('gsExpAll').onclick = async () => {
+  if (!requireGsConfig()) return;
+  setGsBusy(true);
+  renderGsStatus('Exportando todos los almacenes e historial…', null);
+  try {
+    const almacenes = R.alm.map(a => {
+      const filas = a.prods.map(p => {
+        const m = a.mov[p.id] || {};
+        const e = m.e || 0, may = m.may || 0, men = m.men || 0, te = m.te || 0, ts = m.ts || 0, sd = m.sd || 0;
+        return { id: p.id, n: p.n, ini: p.stock, e, may, men, te, ts, sd, fin: calcFin(p.stock, m) };
+      });
+      return { nom: a.nom, fecha: a.fecha, filas, hist: a.hist };
+    });
+    const data = await gsPost({ action: 'export_all', almacenes });
+    renderGsStatus(data.message, true);
+    alert(data.message);
+  } catch (err) {
+    renderGsStatus('Error al exportar todo: ' + err.message, false);
+    alert('Error al exportar: ' + err.message);
+  } finally {
+    setGsBusy(false);
+  }
+};
+
+$('gsImp').onclick = async () => {
+  if (!requireGsConfig()) return;
+  const mode = $('gsMode').value; // 'fin' o 'ini'
+  setGsBusy(true);
+  renderGsStatus('Leyendo "' + S.nom + '" desde Google Sheets…', null);
+  try {
+    const u = `${GS.url}?action=import_warehouse&token=${encodeURIComponent(GS.token)}&almacen=${encodeURIComponent(S.nom)}`;
+    const res = await fetch(u);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'No se pudo leer la hoja');
+
+    const rows = data.rows || [];
+    if (!rows.length) {
+      renderGsStatus('La hoja está vacía.', false);
+      return alert('No se encontraron productos en la pestaña "' + S.nom + '".');
+    }
+
+    // Simular cambios antes de aplicar
+    const ops = { add: [], upd: [], del: [], skipped: [] };
+    const seenIds = new Set();
+
+    rows.forEach(row => {
+      const rid = normId(row.id);
+      const rnom = String(row.producto || '').trim();
+      const acc = String(row.accion || '').trim().toUpperCase();
+
+      let existing = rid ? S.prods.find(p => p.id.toLowerCase() === rid.toLowerCase()) : null;
+      if (!existing && !rid && rnom) {
+        existing = S.prods.find(p => p.n.toLowerCase() === rnom.toLowerCase());
+      }
+
+      if (['BORRAR', 'ELIMINAR', 'DELETE', 'INACTIVO'].includes(acc)) {
+        if (existing) ops.del.push(existing);
+        return;
+      }
+
+      if (!rnom) {
+        ops.skipped.push(`Fila ${row.rowNum}: falta el nombre del producto`);
+        return;
+      }
+
+      const qtyVal = mode === 'fin'
+        ? (row.existenciaFin !== null ? row.existenciaFin : row.stockIni)
+        : (row.stockIni !== null ? row.stockIni : row.existenciaFin);
+
+      if (qtyVal === null || !Number.isFinite(qtyVal) || qtyVal < 0) {
+        ops.skipped.push(`Fila ${row.rowNum} (${rnom}): cantidad no válida`);
+        return;
+      }
+
+      if (existing) {
+        if (seenIds.has(existing.id)) {
+          ops.skipped.push(`Fila ${row.rowNum}: ID duplicado (${existing.id})`);
+          return;
+        }
+        seenIds.add(existing.id);
+
+        const f = fila(existing);
+        const netMov = r(f.e + f.te - f.may - f.men - f.ts - (f.sd || 0));
+        const newStock = mode === 'fin' ? r(qtyVal - netMov) : r(qtyVal);
+
+        if (newStock < 0 || r(newStock + netMov) < 0) {
+          ops.skipped.push(`Fila ${row.rowNum} ([${existing.id}] ${rnom}): las salidas de hoy impiden ese stock`);
+          return;
+        }
+
+        const renamed = existing.n !== rnom;
+        const stockChanged = existing.stock !== newStock;
+        if (renamed || stockChanged) {
+          ops.upd.push({ p: existing, newNom: rnom, newStock, renamed, stockChanged });
+        }
+      } else {
+        if (rid && seenIds.has(rid)) {
+          ops.skipped.push(`Fila ${row.rowNum}: ID duplicado (${rid})`);
+          return;
+        }
+        if (rid) seenIds.add(rid);
+        ops.add.push({ id: rid, n: rnom, stock: r(qtyVal) });
+      }
+    });
+
+    const resumen = [
+      `Cambios detectados desde Google Sheets (${S.nom}):`,
+      `• Productos nuevos: ${ops.add.length}`,
+      `• Actualizados (nombre o stock): ${ops.upd.length}`,
+      `• A eliminar: ${ops.del.length}`,
+      `• Omitidos por error/conflicto: ${ops.skipped.length}`
+    ].join('\n');
+
+    if (!ops.add.length && !ops.upd.length && !ops.del.length) {
+      renderGsStatus('Sin cambios nuevos en Google Sheets.', true);
+      return alert(resumen + (ops.skipped.length ? '\n\nDetalles:\n' + ops.skipped.slice(0, 8).join('\n') : '\n\nEl inventario ya está al día.'));
+    }
+
+    if (!confirm(resumen + '\n\n¿Aplicar estos cambios ahora?')) {
+      renderGsStatus('Importación cancelada.', null);
+      return;
+    }
+
+    let autoIdsAssigned = 0;
+    ops.del.forEach(p => {
+      S.prods = S.prods.filter(x => x !== p);
+      delete S.mov[p.id];
+    });
+    ops.upd.forEach(u => {
+      u.p.n = u.newNom;
+      u.p.stock = u.newStock;
+    });
+    ops.add.forEach(a => {
+      let finalId = a.id;
+      if (!finalId) {
+        finalId = resolveIdForNew(S, a.n, '');
+        autoIdsAssigned++;
+      }
+      S.prods.push({ id: finalId, n: a.n, stock: a.stock });
+    });
+
+    save();
+    draw();
+    renderGsStatus('Cambios aplicados desde Google Sheets.', true);
+
+    let msg = 'Cambios aplicados correctamente.';
+    if (ops.skipped.length) {
+      msg += '\n\nFilas omitidas:\n' + ops.skipped.slice(0, 8).join('\n');
+    }
+    if (autoIdsAssigned > 0) {
+      msg += `
+
+Se asignaron ${autoIdsAssigned} IDs nuevos automáticamente. Pulsa "Exportar almacén a Sheets" para reflejarlos en tu hoja.`;
+    }
+    alert(msg);
+  } catch (err) {
+    renderGsStatus('Error al importar: ' + err.message, false);
+    alert('Error al traer cambios de Google Sheets: ' + err.message);
+  } finally {
+    setGsBusy(false);
+  }
+};
+
+// ======================================================
+// CSV (Compatible con 3 cols ID;Producto;Cantidad y 2 cols)
+// ======================================================
+$('csv').onclick = () => {
+  const t = 'ID;Producto;Cantidad\n' + S.prods.map(p =>
+    `"${p.id.replace(/"/g, '""')}";"${p.n.replace(/"/g, '""')}";${String(fila(p).fin).replace('.', ',')}`
+  ).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + t], { type: 'text/csv' }));
+  a.download = 'inventario-' + S.nom + '-' + hoy() + '.csv';
+  a.click();
+};
+
+$('icsv').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const buf = await file.arrayBuffer();
+  let t;
+  try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch (x) { t = new TextDecoder('windows-1252').decode(buf); }
+
+  const L = t.split(/\r?\n/).filter(l => l.trim());
+  const h = L[0] || '';
+  const sep = h.includes('\t') ? '\t' : h.includes(';') ? ';' : ',';
+  const parseLine = l => {
+    const c = (sep === ',' ? l.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g) : null);
+    return (c ? c.map(x => x.replace(/,$/, '')) : l.split(sep))
+      .map(x => x.trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"'));
+  };
+
+  const firstCols = parseLine(h);
+  const hasIdCol = firstCols.length >= 3 && (firstCols[0].toLowerCase() === 'id' || isNaN(Number((firstCols[1] || '').replace(',', '.'))));
+
+  const ok = [];
+  let mal = 0;
+  L.forEach((l, i) => {
+    const col = parseLine(l);
+    let id = '', n = '', v = '';
+    if (hasIdCol && col.length >= 3) {
+      id = normId(col[0]);
+      n = col[1];
+      v = (col[2] || '').replace(',', '.');
+    } else {
+      n = col[0];
+      v = (col[1] || '').replace(',', '.');
+    }
+    const q = Number(v);
+    if (n && v !== '' && Number.isFinite(q) && q >= 0) ok.push([id, n, r(q)]);
+    else if (i) mal++;
+  });
+
+  e.target.value = '';
+  if (!ok.length) return alert('No encontré filas válidas en el CSV.');
+  if (!confirm(`Importar ${ok.length} productos en ${S.nom}${mal ? ` (${mal} filas no válidas se omiten)` : ''}?`)) return;
+
+  let no = 0;
+  ok.forEach(([id, n, q]) => {
+    let p = id ? S.prods.find(x => x.id.toLowerCase() === id.toLowerCase()) : null;
+    if (!p && !id) p = S.prods.find(x => x.n.toLowerCase() === n.toLowerCase());
+    if (!p) {
+      const nid = resolveIdForNew(S, n, id);
+      S.prods.push({ id: nid, n, stock: q });
+      return;
+    }
+    const f = fila(p);
+    if (r(q + f.fin - f.ini) < 0) no++;
+    else { p.n = n; p.stock = q; }
+  });
+
+  save();
+  draw();
+  if (no) alert(no + ' productos no se cambiaron: sus salidas de hoy superan la cantidad importada.');
+};
+
+// Respaldo JSON
+$('exp').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(R)], { type: 'application/json' }));
+  a.download = 'respaldo-' + hoy() + '.json';
+  a.click();
+};
+
+$('imp').onchange = async e => {
+  try {
+    const d = JSON.parse(await e.target.files[0].text());
+    const n = migrar(d).data;
+    if (n.alm.length !== 2 || !n.alm.every(a => Array.isArray(a.prods) && Array.isArray(a.hist))) throw 0;
+    if (confirm('Esto reemplaza los datos actuales. ¿Continuar?')) {
+      R = n;
+      S = R.alm[R.act] || R.alm[0];
+      $('out').replaceChildren();
+      save();
+      draw();
+    }
+  } catch (x) {
+    alert('Ese archivo no es un respaldo válido.');
+  }
+  e.target.value = '';
+};
+
+// ======================================================
+// SINCRONIZACIÓN FIREBASE (Opcional, heredada y mejorada)
+// ======================================================
+const descargar = () => $('exp').onclick();
+
+function adoptar() {
+  const res = migrar({ act: R.act, alm: JSON.parse(remoto.json) });
+  R = res.data;
+  S = R.alm[R.act] || R.alm[0];
+  M.base = remoto.v;
+  M.dirty = res.changed;
+  local();
+  meta();
+  $('out').replaceChildren();
+  draw();
+}
+
+function sync() {
+  if (!user || !conectado || ocupado || remoto === undefined) {
+    return estado(!db ? 'Nube sin configurar' : !user ? 'Inicia sesión para sincronizar' : 'Sin conexión con la nube');
+  }
+  if (remoto && remoto.v !== M.base) {
+    if (!M.dirty) {
+      adoptar();
+      return estado('Sincronizado');
+    }
+    descargar();
+    if (confirm('Hay cambios aquí y también en la nube. Se descargó un respaldo de este aparato.\n\nAceptar: usar los datos de la nube.\nCancelar: conservar los de este aparato.')) {
+      adoptar();
+      return estado('Sincronizado');
+    }
+    M.base = remoto.v;
+    meta();
+  } else if (!M.dirty) {
+    return estado('Sincronizado');
+  }
+
+  ocupado = true;
+  estado('Sincronizando…');
+  const json = JSON.stringify(R.alm);
+  const base = remoto ? M.base : 0;
+  db.ref('inventario/' + user.uid).transaction(
+    c => !c || c.v === base ? { v: base + 1, json } : undefined,
+    (err, ok, snap) => {
+      ocupado = false;
+      if (err) return estado('Error al sincronizar: revisa las reglas de Firebase');
+      remoto = snap.val();
+      if (ok) {
+        M.base = remoto.v;
+        M.dirty = JSON.stringify(R.alm) !== json;
+        meta();
+      }
+      sync();
+    },
+    false
+  );
+}
+
+if (!M) {
+  M = { base: 0, dirty: R.alm.some(a => a.prods.length || a.hist.length) };
+  meta();
+}
+
+if (window.FB && window.firebase) {
+  firebase.initializeApp(window.FB);
+  db = firebase.database();
+  let ref;
+  const oir = s => { remoto = s.val(); if (!ocupado) sync(); };
+  db.ref('.info/connected').on('value', s => { conectado = s.val(); sync(); });
+  firebase.auth().onAuthStateChanged(u => {
+    if (ref) ref.off();
+    ref = null;
+    user = u;
+    remoto = undefined;
+    $('login').hidden = !!u;
+    $('salir').hidden = !u;
+    if (u) {
+      if (M.uid && M.uid !== u.uid) { M.base = 0; M.dirty = true; }
+      M.uid = u.uid;
+      meta();
+      ref = db.ref('inventario/' + u.uid);
+      ref.on('value', oir, () => estado('Sin permiso: revisa las reglas de Firebase'));
+    }
+    sync();
+  });
+  $('entrar').onclick = () => firebase.auth()
+    .signInWithEmailAndPassword($('mail').value.trim(), $('clave').value)
+    .catch(() => alert('No se pudo entrar. Revisa correo, contraseña y conexión.'));
+  $('salir').onclick = () => {
+    if (confirm('¿Cerrar sesión en la nube?')) firebase.auth().signOut();
+  };
+} else if (window.FB) {
+  estado('No se pudo cargar la nube. Abre la app con internet.');
+}
+
+const net = () => $('net').textContent = navigator.onLine ? 'En línea' : 'Sin conexión (modo local)';
+onoffline = ononline = net;
+net();
+initGsUI();
+draw();
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js');
+}
+
+const tab = t => {
+  $('pMov').hidden = t !== 'mov';
+  $('pCfg').hidden = t !== 'cfg';
+  $('tabMov').classList.toggle('on', t === 'mov');
+  $('tabCfg').classList.toggle('on', t === 'cfg');
+};
+$('tabMov').onclick = () => tab('mov');
+$('tabCfg').onclick = () => tab('cfg');
+$('tipo').onchange = () => { $('notaRow').hidden = $('tipo').value !== 'sd'; };
+</script>
+</body>
+</html>
