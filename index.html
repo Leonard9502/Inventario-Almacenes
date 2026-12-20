@@ -42,6 +42,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 dialog label{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
 dialog input{width:100%}
 .tabs{display:flex;gap:6px;margin:12px 0}.tab{flex:1;font-weight:600}.tab.on{background:var(--main);color:#fff;border-color:var(--main)}[hidden]{display:none!important}
+#sug{position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:8px;max-height:260px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+#sug button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:11px 10px;background:transparent}
+#sug div{padding:10px;opacity:.7}
+#logHoy td:nth-child(n+3){text-align:left}
 </style>
 </head>
 <body>
@@ -73,7 +77,11 @@ dialog input{width:100%}
 <section id="pMov">
 <h2>Registrar movimiento</h2>
 <div class="f">
-  <select id="prod"></select>
+  <div style="position:relative;flex:2;min-width:200px">
+    <input id="prodQ" placeholder="Producto: escribe nombre o ID" autocomplete="off" style="width:100%">
+    <input id="prod" type="hidden">
+    <div id="sug" hidden></div>
+  </div>
   <select id="tipo">
     <option value="men">Venta minorista</option>
     <option value="may">Venta mayorista</option>
@@ -92,6 +100,10 @@ dialog input{width:100%}
 </div>
 
 <div class="s"><table id="tabla"></table></div>
+
+<h2>Movimientos de hoy</h2>
+<div class="s"><table id="logHoy"></table></div>
+<small>Edita o deshaz cada movimiento registrado. Los traslados se deshacen desde el almacén que envió.</small>
 
 <div class="f">
   <button class="p" id="cerrar">Cerrar el día</button>
@@ -360,9 +372,8 @@ function draw() {
   $('alm').value = R.act;
   $('fecha').value = S.fecha;
 
-  const sel = $('prod').value;
-  $('prod').innerHTML = S.prods.map(p => `<option value="${esc(p.id)}">[${esc(p.id)}] ${esc(p.n)}</option>`).join('');
-  if (S.prods.some(p => p.id === sel)) $('prod').value = sel;
+  if (!S.prods.some(p => p.id === $('prod').value)) { $('prod').value = ''; $('prodQ').value = ''; }
+  drawLog();
 
   const q = ($('buscar').value || '').trim().toLowerCase();
   const list = q
@@ -410,52 +421,143 @@ $('add').onclick = () => {
   draw();
 };
 
-$('mov').onclick = () => {
-  const p = S.prods.find(p => p.id === $('prod').value);
-  const t = $('tipo').value;
-  const q = Number($('cant').value);
-  if (!p || !Number.isFinite(q) || !q) return alert('Elige producto y cantidad válida.');
+const lg = () => (S.log = S.log || []);
+const TIPOS = { men: 'Venta minorista', may: 'Venta mayorista', e: 'Entrada', ts: 'Traslado enviado', sd: 'Salida a otro destino' };
 
+// Aplica (q>0) o revierte (q<0) un movimiento. Devuelve { err } o { did }.
+function aplicarMov(p, t, q, nota, dest) {
   const m = { ...S.mov[p.id] };
   m[t] = r((m[t] || 0) + q);
-  if (m[t] < 0 || calcFin(p.stock, m) < 0) {
-    return alert('No alcanza la existencia o la corrección es mayor que lo registrado.');
-  }
+  if (m[t] < 0 || calcFin(p.stock, m) < 0) return { err: 'No alcanza la existencia o la corrección es mayor que lo registrado.' };
 
   if (t === 'sd') {
-    const nota = $('nota').value.trim();
-    if (q > 0 && !nota) return alert('Escribe el destino o una nota para esta salida.');
-    m.nt = [...(m.nt || []), { q, n: nota }];
+    const nt = [...(m.nt || [])];
+    if (q > 0) {
+      if (!nota) return { err: 'Escribe el destino o una nota para esta salida.' };
+      nt.push({ q, n: nota });
+    } else {
+      const i = nt.findIndex(x => x.q === -q && x.n === nota);
+      if (i >= 0) nt.splice(i, 1); else nt.push({ q, n: nota });
+    }
+    m.nt = nt;
   }
+
+  let did;
+  if (t === 'ts') {
+    const o = R.alm[1 - R.act];
+    let d = (dest && dest.did && o.prods.find(x => x.id === dest.did)) ||
+            o.prods.find(x => x.id.toLowerCase() === p.id.toLowerCase()) ||
+            o.prods.find(x => x.n.toLowerCase() === p.n.toLowerCase());
+    const dm = { ...(d && o.mov[d.id]) };
+    dm.te = r((dm.te || 0) + q);
+    if (dm.te < 0 || calcFin(d ? d.stock : 0, dm) < 0) return { err: 'El otro almacén ya no tiene esa cantidad.' };
+    if (!d) { d = { id: p.id, n: p.n, stock: 0 }; o.prods.push(d); }
+    o.mov[d.id] = dm;
+    did = d.id;
+  }
+  S.mov[p.id] = m;
+  return { did };
+}
+
+const norm = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const coincidencias = () => {
+  const q = norm($('prodQ').value.trim());
+  return S.prods.filter(p => !q || norm(p.n).includes(q) || norm(p.id).includes(q));
+};
+function sugerir() {
+  const l = coincidencias().slice(0, 8);
+  $('sug').innerHTML = l.map(p => `<button type="button" data-pid="${esc(p.id)}">[${esc(p.id)}] ${esc(p.n)}</button>`).join('') || '<div>Sin resultados</div>';
+  $('sug').hidden = false;
+}
+function elegirProd(id) {
+  const p = S.prods.find(x => x.id === id);
+  if (!p) return;
+  $('prod').value = p.id;
+  $('prodQ').value = `[${p.id}] ${p.n}`;
+  $('sug').hidden = true;
+  $('cant').focus();
+}
+$('prodQ').oninput = () => { $('prod').value = ''; sugerir(); };
+$('prodQ').onfocus = () => { $('prodQ').select(); sugerir(); };
+$('prodQ').onblur = () => setTimeout(() => { $('sug').hidden = true; }, 200);
+$('prodQ').onkeydown = e => {
+  if (e.key === 'Escape') $('sug').hidden = true;
+  if (e.key === 'Enter') { e.preventDefault(); const b = $('sug').querySelector('button'); if (b) elegirProd(b.dataset.pid); }
+};
+$('sug').onpointerdown = e => {
+  e.preventDefault();
+  const b = e.target.closest('button');
+  if (b) elegirProd(b.dataset.pid);
+};
+
+$('mov').onclick = () => {
+  let p = S.prods.find(x => x.id === $('prod').value);
+  if (!p && $('prodQ').value.trim()) {
+    const c = coincidencias();
+    if (c.length === 1) p = c[0];
+  }
+  const t = $('tipo').value;
+  const q = Number($('cant').value);
+  const nota = $('nota').value.trim();
+  if (!p || !Number.isFinite(q) || !q) return alert('Elige un producto de la lista y una cantidad válida.');
 
   if (t === 'ts') {
     const o = R.alm[1 - R.act];
-    let d = o.prods.find(x => x.id.toLowerCase() === p.id.toLowerCase()) ||
-            o.prods.find(x => x.n.toLowerCase() === p.n.toLowerCase());
-    const avisoFecha = S.fecha !== o.fecha
-      ? `
-
-⚠ Aviso: ${S.nom} está en ${S.fecha} y ${o.nom} está en ${o.fecha}.`
-      : '';
-    if (!confirm(`${q} de [${p.id}] ${p.n}: ${S.nom} → ${o.nom}.${avisoFecha}
-
-¿Confirmar traslado?`)) return;
-
-    const dm = { ...(d && o.mov[d.id]) };
-    dm.te = r((dm.te || 0) + q);
-    if (dm.te < 0 || calcFin(d ? d.stock : 0, dm) < 0) {
-      return alert('El otro almacén ya no tiene esa cantidad.');
-    }
-    if (!d) {
-      d = { id: p.id, n: p.n, stock: 0 };
-      o.prods.push(d);
-    }
-    o.mov[d.id] = dm;
+    const avisoFecha = S.fecha !== o.fecha ? `\n\n⚠ Aviso: ${S.nom} está en ${S.fecha} y ${o.nom} está en ${o.fecha}.` : '';
+    if (!confirm(`${q} de [${p.id}] ${p.n}: ${S.nom} → ${o.nom}.${avisoFecha}\n\n¿Confirmar traslado?`)) return;
   }
+  const res = aplicarMov(p, t, q, nota);
+  if (res.err) return alert(res.err);
+  if (q > 0) lg().push({ k: Date.now() + '-' + Math.random().toString(36).slice(2, 6), pid: p.id, t, q, n: nota, did: res.did, h: new Date().toTimeString().slice(0, 5) });
 
-  S.mov[p.id] = m;
   $('cant').value = '';
   $('nota').value = '';
+  $('prod').value = '';
+  $('prodQ').value = '';
+  save();
+  draw();
+};
+
+function drawLog() {
+  const L = [...lg()].reverse();
+  $('logHoy').innerHTML = '<tr><th>Hora<th>Movimiento<th>Producto<th>Cant.<th>Nota<th></tr>' + (L.map(e => {
+    const p = S.prods.find(x => x.id === e.pid);
+    return `<tr><td>${esc(e.h || '')}<td>${esc(TIPOS[e.t] || e.t)}<td>${esc(p ? p.n : e.pid)}<td>${e.q}<td>${esc(e.n || '')}<td><button data-lk="${esc(e.k)}" data-a="ed" aria-label="Editar">✎</button> <button data-lk="${esc(e.k)}" data-a="un" aria-label="Deshacer">↶</button>`;
+  }).join('') || '<tr><td colspan="6" style="text-align:left">Aún no hay movimientos registrados hoy.');
+}
+$('logHoy').onclick = e => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const i = lg().findIndex(x => x.k === btn.dataset.lk);
+  const en = lg()[i];
+  const p = en && S.prods.find(x => x.id === en.pid);
+  if (!p) return alert('Ese producto ya no existe en este almacén.');
+
+  if (btn.dataset.a === 'un') {
+    if (!confirm(`¿Deshacer: ${TIPOS[en.t]} de ${en.q} de ${p.n}${en.n ? ' (' + en.n + ')' : ''}?`)) return;
+    const res = aplicarMov(p, en.t, -en.q, en.n, { did: en.did });
+    if (res.err) return alert('No se pudo deshacer. ' + res.err);
+    lg().splice(i, 1);
+    save();
+    draw();
+    return;
+  }
+
+  const nq = Number(prompt('Nueva cantidad', en.q));
+  if (!Number.isFinite(nq) || nq <= 0) return;
+  let nn = en.n;
+  if (en.t === 'sd') {
+    nn = (prompt('Destino o nota', en.n) || '').trim();
+    if (!nn) return alert('El destino o nota es obligatorio.');
+  }
+  const un = aplicarMov(p, en.t, -en.q, en.n, { did: en.did });
+  if (un.err) return alert('No se pudo editar. ' + un.err);
+  const nu = aplicarMov(p, en.t, nq, nn, { did: en.did });
+  if (nu.err) {
+    aplicarMov(p, en.t, en.q, en.n, { did: en.did });
+    return alert('No se cambió nada. ' + nu.err);
+  }
+  en.q = nq; en.n = nn; en.did = nu.did || en.did;
   save();
   draw();
 };
@@ -530,7 +632,8 @@ $('cerrar').onclick = () => {
   if (!S.prods.length) return;
   if (S.hist.some(h => h.fecha === S.fecha)) return alert('Ese día ya está cerrado. Cambia la fecha.');
   if (!confirm('¿Cerrar el día ' + S.fecha + '?')) return;
-  S.hist.push({ fecha: S.fecha, filas: S.prods.map(fila) });
+  S.hist.push({ fecha: S.fecha, filas: S.prods.map(fila), log: lg() });
+  S.log = [];
   S.prods.forEach(p => p.stock = fila(p).fin);
   S.mov = {};
   const d = new Date(S.fecha + 'T12:00');
@@ -550,6 +653,7 @@ $('reabrir').onclick = () => {
   S.hist.pop();
   S.fecha = h.fecha;
   S.mov = {};
+  S.log = h.log || [];
   h.filas.forEach(f => {
     let p = S.prods.find(x => x.id === f.id);
     if (!p) {
