@@ -6,10 +6,10 @@
 <title>Inventario diario</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
-<meta name="theme-color" content="#0f6b57">
+<meta name="theme-color" content="#1d4ed8">
 <style>
-:root{--bg:#eef2f0;--card:#fff;--ink:#16302b;--muted:#5a706b;--line:#c9d6d1;--main:#0f6b57;--warn:#a93a2c;--ok:#1b7a46;--chip:#e2ece8}
-@media(prefers-color-scheme:dark){:root{--bg:#10201c;--card:#182d28;--ink:#e6f0ec;--muted:#9cb3ac;--line:#35514a;--main:#2f9e82;--warn:#ee8676;--ok:#56c285;--chip:#213a34;color-scheme:dark}}
+:root{--bg:#eef1f5;--card:#fff;--ink:#111827;--muted:#5b6472;--line:#cfd5de;--main:#1d4ed8;--warn:#b42318;--ok:#1d4ed8;--chip:#e5e9f0}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0d10;--card:#15181d;--ink:#eceff4;--muted:#9aa4b2;--line:#2b313a;--main:#2f6fe0;--warn:#f08a7e;--ok:#6aa6ff;--chip:#1f242c;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;padding:12px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;max-width:960px;margin:auto}
 h1{font-size:22px;margin:4px 0}
@@ -73,9 +73,10 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 </div>
 
 <div class="f" id="login" hidden>
-  <input id="mail" type="email" placeholder="Correo">
-  <input id="clave" type="password" placeholder="Contraseña">
-  <button id="entrar" class="p">Entrar</button>
+  <input id="mail" placeholder="Usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <input id="clave" type="password" inputmode="numeric" placeholder="PIN" autocomplete="current-password">
+  <button id="entrar" class="p auto">Entrar</button>
+  <button id="crear" class="auto">Crear usuario</button>
 </div>
 
 <div class="f">
@@ -423,7 +424,7 @@ function draw() {
     (list.map(p => {
       const f = fila(p);
       return `<tr><td><span class="idbadge">${esc(f.id)}</span><td>${esc(f.n)}<td>${f.ini}<td>${f.e}<td>${f.te}<td>${f.ts}<td>${f.sd}<td>${f.may}<td>${f.men}<td class="${f.fin <= 0 ? 'w' : ''}"><b>${f.fin}</b><td><button data-ed="${esc(p.id)}" aria-label="Editar">✎</button> <button data-del="${esc(p.id)}" aria-label="Borrar">✕</button>`;
-    }).join('') || `<tr><td colspan="11">${S.prods.length ? 'Sin resultados para esa búsqueda.' : 'Agrega tu primer producto arriba.'}`);
+    }).join('') || `<tr><td colspan="11">${S.prods.length ? 'Sin resultados para esa búsqueda.' : 'Agrega tus productos en Configuración.'}`);
 
   const prevHist = $('hist').value;
   $('hist').innerHTML =
@@ -849,7 +850,7 @@ function flyer(m) {
 
   x.fillStyle = '#fff';
   x.fillRect(0, 0, 760, c.height);
-  x.fillStyle = '#0f6b57';
+  x.fillStyle = '#1d4ed8';
   x.fillRect(0, 0, 760, 110);
   x.fillStyle = '#fff';
   x.font = 'bold 34px system-ui';
@@ -869,16 +870,16 @@ function flyer(m) {
     });
   };
 
-  x.fillStyle = '#16302b';
+  x.fillStyle = '#111827';
   x.font = 'bold 21px system-ui';
   linea(cab, 150, false);
 
   filas.forEach((f, i) => {
     if (i % 2 === 0) {
-      x.fillStyle = '#eef2f0';
+      x.fillStyle = '#eef1f5';
       x.fillRect(0, 168 + i * 46, 760, 46);
     }
-    x.fillStyle = '#16302b';
+    x.fillStyle = '#111827';
     linea(f, 200 + i * 46, true);
   });
 
@@ -891,10 +892,10 @@ function flyer(m) {
   if (notas.length) {
     let y = 168 + Math.max(filas.length, 1) * 46 + 44;
     x.textAlign = 'left';
-    x.fillStyle = '#0f6b57';
+    x.fillStyle = '#1d4ed8';
     x.font = 'bold 21px system-ui';
     x.fillText('Salidas a otros destinos', 24, y);
-    x.fillStyle = '#16302b';
+    x.fillStyle = '#111827';
     x.font = '20px system-ui';
     notas.forEach(t => { y += 34; x.fillText('• ' + t, 24, y, 712); });
   }
@@ -1391,6 +1392,7 @@ if (window.FB && window.firebase) {
     remoto = undefined;
     $('login').hidden = !!u;
     $('salir').hidden = !u;
+    $('salir').textContent = u ? 'Salir (' + (u.email.endsWith('@inventario-almacenes.app') ? u.email.slice(0, -'@inventario-almacenes.app'.length) : u.email) + ')' : 'Cerrar sesión';
     if (u) {
       if (M.uid && M.uid !== u.uid) { M.base = 0; M.dirty = true; }
       M.uid = u.uid;
@@ -1400,24 +1402,54 @@ if (window.FB && window.firebase) {
     }
     sync();
   });
-  $('entrar').onclick = () => firebase.auth()
-    .signInWithEmailAndPassword($('mail').value.trim(), $('clave').value)
-    .catch(e => {
-      const pistas = {
-        'auth/invalid-api-key': 'La apiKey de config.js no es correcta. Cópiala de nuevo desde Firebase.',
-        'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'La apiKey de config.js no es correcta. Cópiala de nuevo desde Firebase.',
-        'auth/invalid-credential': 'El correo o la contraseña no coinciden con el usuario creado en Firebase.',
-        'auth/invalid-login-credentials': 'El correo o la contraseña no coinciden con el usuario creado en Firebase.',
-        'auth/wrong-password': 'La contraseña no es correcta.',
-        'auth/user-not-found': 'Ese correo no existe en Authentication > Usuarios.',
-        'auth/operation-not-allowed': 'Falta activar Correo/contraseña en Authentication > Método de acceso.',
-        'auth/network-request-failed': 'No hay conexión con Firebase.',
-        'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos.'
-      };
-      alert('No se pudo entrar.\n' + (pistas[e.code] || 'Revisa correo, contraseña y conexión.') + '\n\nCódigo: ' + (e.code || e.message));
-    });
+  const DOM = '@inventario-almacenes.app';
+  const credenciales = (usuario, pin) => {
+    const u = usuario.trim();
+    if (u.includes('@')) return { email: u, pass: pin, antiguo: true };   // cuentas anteriores con correo
+    const nombre = u.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '');
+    return { nombre, email: nombre + DOM, pass: 'inv#' + pin + '#pin' };
+  };
+  const validar = c => {
+    if (c.antiguo) return '';
+    if (!/^[a-z0-9._-]{3,30}$/.test(c.nombre)) return 'El usuario debe tener de 3 a 30 letras o números, sin símbolos raros.';
+    if (!/^\d{4,8}$/.test($('clave').value)) return 'El PIN debe tener de 4 a 8 números (se recomiendan 6).';
+    return '';
+  };
+  const errorAuth = e => {
+    const pistas = {
+      'auth/invalid-api-key': 'La apiKey de config.js no es correcta. Cópiala de nuevo desde Firebase.',
+      'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'La apiKey de config.js no es correcta. Cópiala de nuevo desde Firebase.',
+      'auth/invalid-credential': 'El usuario o el PIN no son correctos.',
+      'auth/invalid-login-credentials': 'El usuario o el PIN no son correctos.',
+      'auth/wrong-password': 'El PIN no es correcto.',
+      'auth/user-not-found': 'Ese usuario no existe. Si es la primera vez, pulsa "Crear usuario".',
+      'auth/email-already-in-use': 'Ese usuario ya existe. Escribe su PIN y pulsa "Entrar".',
+      'auth/operation-not-allowed': 'Falta activar Correo/contraseña en Authentication > Método de acceso.',
+      'auth/admin-restricted-operation': 'La creación de usuarios está desactivada en Firebase (Authentication > Configuración > Acciones del usuario).',
+      'auth/network-request-failed': 'No hay conexión con Firebase.',
+      'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos.'
+    };
+    alert('No se pudo continuar.\n' + (pistas[e.code] || 'Revisa usuario, PIN y conexión.') + '\n\nCódigo: ' + (e.code || e.message));
+  };
+  $('mail').oninput = () => { $('clave').inputMode = $('mail').value.includes('@') ? 'text' : 'numeric'; };
+  $('entrar').onclick = () => {
+    const c = credenciales($('mail').value, $('clave').value);
+    const m = validar(c);
+    if (m) return alert(m);
+    firebase.auth().signInWithEmailAndPassword(c.email, c.pass).catch(errorAuth);
+  };
+  $('crear').onclick = () => {
+    const c = credenciales($('mail').value, $('clave').value);
+    if (c.antiguo) return alert('Para crear un usuario escribe solo un nombre, sin @.');
+    const m = validar(c);
+    if (m) return alert(m);
+    const pin2 = prompt('Repite el PIN para confirmar');
+    if (pin2 === null) return;
+    if (pin2 !== $('clave').value) return alert('Los PIN no coinciden.');
+    firebase.auth().createUserWithEmailAndPassword(c.email, c.pass).catch(errorAuth);
+  };
   $('salir').onclick = () => {
-    if (confirm('¿Cerrar sesión en la nube?')) firebase.auth().signOut();
+    if (confirm('¿Cerrar sesión en la nube? Tus datos siguen guardados en este aparato.')) firebase.auth().signOut();
   };
 } else if (window.FB) {
   estado('No se pudo cargar la nube. Abre la app con internet.');
