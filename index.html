@@ -46,6 +46,20 @@ dialog input{width:100%}
 #sug button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:11px 10px;background:transparent}
 #sug div{padding:10px;opacity:.7}
 #logHoy td:nth-child(n+3){text-align:left}
+#sug,.sug{position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:8px;max-height:260px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.sug button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:11px 10px;background:transparent}
+.sug div{padding:10px;opacity:.7}
+.tabs{flex-wrap:wrap}.tabs .tab{min-width:88px;padding:9px 6px;font-size:14px}
+.mv{display:grid;grid-template-columns:170px 1fr;gap:12px;align-items:start}
+.tabsv{display:flex;flex-direction:column;gap:6px;position:sticky;top:8px}
+.tabsv .tab{flex:none;text-align:left;font-size:15px;padding:11px 12px}
+.prow{display:flex;align-items:center;gap:8px;padding:9px 6px;border-bottom:1px solid var(--line)}
+.prow .nm{flex:1;min-width:0}.prow .nm small{display:block;opacity:.75}
+.prow input{width:92px}.prow button{padding:10px 14px}
+@media(max-width:700px){.mv{grid-template-columns:1fr}.tabsv{flex-direction:row;overflow-x:auto;position:static}.tabsv .tab{white-space:nowrap}}
+.tl td,.tl th{text-align:left}.z td{opacity:.5}
+details{background:var(--card);border-radius:8px;margin:8px 0;padding:8px 10px}summary{cursor:pointer;padding:4px 0}
+h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 </style>
 </head>
 <body>
@@ -71,34 +85,30 @@ dialog input{width:100%}
 
 <div class="tabs">
   <button id="tabMov" class="tab on">Movimientos</button>
+  <button id="tabCre" class="tab">Créditos</button>
+  <button id="tabRep" class="tab">Reportes</button>
   <button id="tabCfg" class="tab">Configuración</button>
 </div>
 
 <section id="pMov">
 <h2>Registrar movimiento</h2>
-<div class="f">
-  <div style="position:relative;flex:2;min-width:200px">
-    <input id="prodQ" placeholder="Producto: escribe nombre o ID" autocomplete="off" style="width:100%">
-    <input id="prod" type="hidden">
-    <div id="sug" hidden></div>
+<div class="f"><input id="buscar" type="search" placeholder="Buscar por ID o nombre de producto..."></div>
+<div class="mv">
+  <div class="tabsv" id="tiposMov">
+    <button class="tab on" data-t="men">Venta minorista</button>
+    <button class="tab" data-t="may">Venta mayorista</button>
+    <button class="tab" data-t="e">Entrada</button>
+    <button class="tab" data-t="ts">Traslado al otro almacén</button>
+    <button class="tab" data-t="sd">Salida a otro destino</button>
   </div>
-  <select id="tipo">
-    <option value="men">Venta minorista</option>
-    <option value="may">Venta mayorista</option>
-    <option value="e">Entrada</option>
-    <option value="ts">Traslado al otro almacén</option>
-    <option value="sd">Salida a otro destino</option>
-  </select>
-  <input id="cant" type="number" step="any" placeholder="Cantidad" style="max-width:140px">
-  <button class="p auto" id="mov">Registrar</button>
+  <div>
+    <div class="f" id="notaRow" hidden><input id="nota" placeholder="Destino o nota (ej. Cliente Juan, Tienda Centro, merma)"></div>
+    <div id="listaMov"></div>
+  </div>
 </div>
-<div class="f" id="notaRow" hidden><input id="nota" placeholder="Destino o nota (ej. Cliente Juan, Tienda Centro, merma)"></div>
-<small>Para corregir un error, registra la misma cantidad en negativo.</small>
+<small>Elige el tipo de movimiento en las pestañas, escribe la cantidad en el producto y pulsa Registrar (o Enter). Para corregir un error, usa la lista de abajo o registra la cantidad en negativo.</small>
 
-<div class="f" style="margin-top:14px">
-  <input id="buscar" type="search" placeholder="Buscar por ID o nombre de producto...">
-</div>
-
+<h2>Resumen del día</h2>
 <div class="s"><table id="tabla"></table></div>
 
 <h2>Movimientos de hoy</h2>
@@ -119,6 +129,32 @@ dialog input{width:100%}
 </div>
 <div id="out"></div>
 
+</section>
+
+<section id="pCre" hidden>
+<h2>Nuevo crédito de trabajador</h2>
+<div class="f">
+  <input id="crTrab" placeholder="Nombre del trabajador" list="dlTrab" autocomplete="off">
+  <datalist id="dlTrab"></datalist>
+  <div style="position:relative;flex:2;min-width:200px">
+    <input id="crProdQ" placeholder="Producto: escribe nombre o ID" autocomplete="off" style="width:100%">
+    <input id="crProd" type="hidden">
+    <div id="crSug" class="sug" hidden></div>
+  </div>
+  <input id="crCant" type="number" step="any" inputmode="decimal" placeholder="Cantidad" style="max-width:120px">
+  <button id="crAdd" class="p auto">Agregar</button>
+</div>
+<label style="display:block;margin:6px 0"><input type="checkbox" id="crDesc" checked style="width:auto"> Descontar del inventario (queda como salida a otro destino "Crédito: nombre")</label>
+<h2>Pendientes de pago</h2>
+<div id="crPend"></div>
+<details><summary id="crPagSum">Pagados</summary><div id="crPag"></div></details>
+</section>
+
+<section id="pRep" hidden>
+<h2>Reporte por día</h2>
+<div class="f"><input id="repBuscar" type="search" placeholder="Filtrar por ID o nombre de producto..."></div>
+<small>Cada día muestra todos los productos con su inicio, movimientos y existencia final. Lo más reciente va arriba.</small>
+<div id="repDias"></div>
 </section>
 
 <section id="pCfg" hidden>
@@ -372,8 +408,10 @@ function draw() {
   $('alm').value = R.act;
   $('fecha').value = S.fecha;
 
-  if (!S.prods.some(p => p.id === $('prod').value)) { $('prod').value = ''; $('prodQ').value = ''; }
+  drawLista();
   drawLog();
+  drawCred();
+  if (!$('pRep').hidden) drawRep();
 
   const q = ($('buscar').value || '').trim().toLowerCase();
   const list = q
@@ -460,47 +498,28 @@ function aplicarMov(p, t, q, nota, dest) {
 }
 
 const norm = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const coincidencias = () => {
-  const q = norm($('prodQ').value.trim());
-  return S.prods.filter(p => !q || norm(p.n).includes(q) || norm(p.id).includes(q));
-};
-function sugerir() {
-  const l = coincidencias().slice(0, 8);
-  $('sug').innerHTML = l.map(p => `<button type="button" data-pid="${esc(p.id)}">[${esc(p.id)}] ${esc(p.n)}</button>`).join('') || '<div>Sin resultados</div>';
-  $('sug').hidden = false;
-}
-function elegirProd(id) {
-  const p = S.prods.find(x => x.id === id);
-  if (!p) return;
-  $('prod').value = p.id;
-  $('prodQ').value = `[${p.id}] ${p.n}`;
-  $('sug').hidden = true;
-  $('cant').focus();
-}
-$('prodQ').oninput = () => { $('prod').value = ''; sugerir(); };
-$('prodQ').onfocus = () => { $('prodQ').select(); sugerir(); };
-$('prodQ').onblur = () => setTimeout(() => { $('sug').hidden = true; }, 200);
-$('prodQ').onkeydown = e => {
-  if (e.key === 'Escape') $('sug').hidden = true;
-  if (e.key === 'Enter') { e.preventDefault(); const b = $('sug').querySelector('button'); if (b) elegirProd(b.dataset.pid); }
-};
-$('sug').onpointerdown = e => {
-  e.preventDefault();
-  const b = e.target.closest('button');
-  if (b) elegirProd(b.dataset.pid);
-};
+let tipoMov = 'men';
+const cantTmp = {};
+const nuevaClave = () => Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+const horaAhora = () => new Date().toTimeString().slice(0, 5);
 
-$('mov').onclick = () => {
-  let p = S.prods.find(x => x.id === $('prod').value);
-  if (!p && $('prodQ').value.trim()) {
-    const c = coincidencias();
-    if (c.length === 1) p = c[0];
-  }
-  const t = $('tipo').value;
-  const q = Number($('cant').value);
-  const nota = $('nota').value.trim();
-  if (!p || !Number.isFinite(q) || !q) return alert('Elige un producto de la lista y una cantidad válida.');
+function drawLista() {
+  const q = norm(($('buscar').value || '').trim());
+  const list = S.prods.filter(p => !q || norm(p.n).includes(q) || norm(p.id).includes(q));
+  $('listaMov').innerHTML = list.map(p => {
+    const f = fila(p);
+    return `<div class="prow"><div class="nm"><b>${esc(p.n)}</b><small>${esc(p.id)} · Existencia: ${f.fin}</small></div>` +
+      `<input type="number" step="any" inputmode="decimal" placeholder="Cant." data-q="${esc(p.id)}" value="${esc(cantTmp[p.id] ?? '')}">` +
+      `<button class="p" data-reg="${esc(p.id)}">Registrar</button></div>`;
+  }).join('') || `<div style="padding:12px;opacity:.7">${S.prods.length ? 'Sin resultados para esa búsqueda.' : 'Aún no hay productos. Agrégalos en Configuración.'}</div>`;
+}
 
+function registrarFila(pid) {
+  const p = S.prods.find(x => x.id === pid);
+  const q = Number(cantTmp[pid]);
+  const t = tipoMov, nota = $('nota').value.trim();
+  if (!p || !Number.isFinite(q) || !q) return alert('Escribe una cantidad válida para ' + (p ? p.n : 'el producto') + '.');
+  if (t === 'sd' && q > 0 && !nota) { $('nota').focus(); return alert('Escribe el destino o una nota para esta salida.'); }
   if (t === 'ts') {
     const o = R.alm[1 - R.act];
     const avisoFecha = S.fecha !== o.fecha ? `\n\n⚠ Aviso: ${S.nom} está en ${S.fecha} y ${o.nom} está en ${o.fecha}.` : '';
@@ -508,15 +527,144 @@ $('mov').onclick = () => {
   }
   const res = aplicarMov(p, t, q, nota);
   if (res.err) return alert(res.err);
-  if (q > 0) lg().push({ k: Date.now() + '-' + Math.random().toString(36).slice(2, 6), pid: p.id, t, q, n: nota, did: res.did, h: new Date().toTimeString().slice(0, 5) });
+  if (q > 0) lg().push({ k: nuevaClave(), pid: p.id, t, q, n: nota, did: res.did, h: horaAhora() });
+  delete cantTmp[pid];
+  save();
+  draw();
+}
 
-  $('cant').value = '';
-  $('nota').value = '';
-  $('prod').value = '';
-  $('prodQ').value = '';
+$('listaMov').oninput = e => { const id = e.target.dataset.q; if (id) cantTmp[id] = e.target.value; };
+$('listaMov').onkeydown = e => { if (e.key === 'Enter' && e.target.dataset.q) { e.preventDefault(); registrarFila(e.target.dataset.q); } };
+$('listaMov').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.reg) registrarFila(b.dataset.reg); };
+$('tiposMov').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  tipoMov = b.dataset.t;
+  [...$('tiposMov').children].forEach(x => x.classList.toggle('on', x === b));
+  $('notaRow').hidden = tipoMov !== 'sd';
+  if (tipoMov === 'sd') $('nota').focus();
+};
+
+// Sugerencias al escribir (usadas en Créditos)
+function bindSug(inp, hid, box) {
+  const lista = () => { const q = norm($(inp).value.trim()); return S.prods.filter(p => !q || norm(p.n).includes(q) || norm(p.id).includes(q)); };
+  const mostrar = () => {
+    $(box).innerHTML = lista().slice(0, 8).map(p => `<button type="button" data-pid="${esc(p.id)}">[${esc(p.id)}] ${esc(p.n)}</button>`).join('') || '<div>Sin resultados</div>';
+    $(box).hidden = false;
+  };
+  const elegir = id => {
+    const p = S.prods.find(x => x.id === id);
+    if (!p) return;
+    $(hid).value = p.id; $(inp).value = `[${p.id}] ${p.n}`; $(box).hidden = true;
+  };
+  $(inp).oninput = () => { $(hid).value = ''; mostrar(); };
+  $(inp).onfocus = () => { $(inp).select(); mostrar(); };
+  $(inp).onblur = () => setTimeout(() => { $(box).hidden = true; }, 200);
+  $(inp).onkeydown = e => {
+    if (e.key === 'Escape') $(box).hidden = true;
+    if (e.key === 'Enter') { e.preventDefault(); const b = $(box).querySelector('button'); if (b) elegir(b.dataset.pid); }
+  };
+  $(box).onpointerdown = e => { e.preventDefault(); const b = e.target.closest('button'); if (b) elegir(b.dataset.pid); };
+  return () => S.prods.find(x => x.id === $(hid).value) || ((lista().length === 1 && $(inp).value.trim()) ? lista()[0] : null);
+}
+const resolverProdCred = bindSug('crProdQ', 'crProd', 'crSug');
+
+// ---------- Créditos de trabajadores
+const cr = () => (S.cred = S.cred || []);
+
+$('crAdd').onclick = () => {
+  const w = $('crTrab').value.trim();
+  const p = resolverProdCred();
+  const q = Number($('crCant').value);
+  if (!w) return alert('Escribe el nombre del trabajador.');
+  if (!p) return alert('Elige un producto de la lista.');
+  if (!Number.isFinite(q) || q <= 0) return alert('Escribe una cantidad válida.');
+  let lk = '';
+  if ($('crDesc').checked) {
+    const res = aplicarMov(p, 'sd', q, 'Crédito: ' + w);
+    if (res.err) return alert(res.err);
+    lk = nuevaClave();
+    lg().push({ k: lk, pid: p.id, t: 'sd', q, n: 'Crédito: ' + w, h: horaAhora() });
+  }
+  cr().push({ id: nuevaClave(), f: S.fecha, w, pid: p.id, pn: p.n, q, pg: false, fp: '', lk });
+  ['crProd', 'crProdQ', 'crCant'].forEach(i => { $(i).value = ''; });
   save();
   draw();
 };
+
+function drawCred() {
+  const L = cr();
+  const pend = L.filter(x => !x.pg), pag = L.filter(x => x.pg);
+  $('dlTrab').innerHTML = [...new Set(L.map(x => x.w))].map(w => `<option value="${esc(w)}">`).join('');
+  const grupos = {};
+  pend.forEach(x => { (grupos[x.w] = grupos[x.w] || []).push(x); });
+  $('crPend').innerHTML = Object.keys(grupos).sort((a, b) => a.localeCompare(b)).map(w => {
+    const g = grupos[w];
+    return `<h3>${esc(w)} <small>(${g.length} pendiente${g.length > 1 ? 's' : ''})</small></h3><div class="s"><table class="tl"><tr><th>Fecha<th>Producto<th>Cant.<th></tr>` +
+      g.map(x => `<tr><td>${esc(x.f)}<td>${esc(x.pn)}<td>${x.q}<td><button class="p" data-cid="${esc(x.id)}" data-a="pay">✔ Pagado</button> <button data-cid="${esc(x.id)}" data-a="del" aria-label="Eliminar">✕</button>`).join('') +
+      '</table></div>';
+  }).join('') || '<p style="opacity:.7">No hay pagos pendientes.</p>';
+  $('crPagSum').textContent = `Pagados (${pag.length})`;
+  $('crPag').innerHTML = pag.length
+    ? '<div class="s"><table class="tl"><tr><th>Trabajador<th>Producto<th>Cant.<th>Tomó<th>Pagó<th></tr>' +
+      [...pag].reverse().map(x => `<tr><td>${esc(x.w)}<td>${esc(x.pn)}<td>${x.q}<td>${esc(x.f)}<td>${esc(x.fp)}<td><button data-cid="${esc(x.id)}" data-a="unpay" aria-label="Marcar pendiente">↶</button>`).join('') + '</table></div>'
+    : '<p style="opacity:.7">Aún no hay pagos confirmados.</p>';
+}
+
+$('pCre').onclick = e => {
+  const b = e.target.closest('button[data-cid]');
+  if (!b) return;
+  const x = cr().find(c => c.id === b.dataset.cid);
+  if (!x) return;
+  const a = b.dataset.a;
+  if (a === 'pay') {
+    if (!confirm(`¿${x.w} ya pagó ${x.q} de ${x.pn}?`)) return;
+    x.pg = true; x.fp = S.fecha;
+  } else if (a === 'unpay') {
+    if (!confirm('¿Marcar como pendiente otra vez?')) return;
+    x.pg = false; x.fp = '';
+  } else if (a === 'del') {
+    if (!confirm(`¿Eliminar el registro de ${x.w} (${x.q} de ${x.pn})?`)) return;
+    const i = x.lk ? lg().findIndex(l => l.k === x.lk) : -1;
+    if (i >= 0 && confirm(`Esa salida aún está en los movimientos de hoy. ¿Devolver también ${x.q} de ${x.pn} al inventario?`)) {
+      const p = S.prods.find(q => q.id === x.pid);
+      const res = p ? aplicarMov(p, 'sd', -x.q, 'Crédito: ' + x.w) : { err: 'El producto ya no existe.' };
+      if (res.err) return alert('No se pudo devolver al inventario. ' + res.err);
+      lg().splice(i, 1);
+    }
+    S.cred = cr().filter(c => c !== x);
+  }
+  save();
+  draw();
+};
+
+// ---------- Reporte por día
+function drawRep() {
+  const q = norm(($('repBuscar').value || '').trim());
+  const dias = [{ fecha: S.fecha, filas: S.prods.map(fila), log: lg(), abierto: true }, ...[...S.hist].reverse()];
+  $('repDias').innerHTML = dias.map((d, i) => {
+    const F = d.filas || [];
+    const vis = F.filter(f => !q || norm(f.n).includes(q) || norm(f.id).includes(q));
+    const con = F.filter(f => f.e || f.te || f.ts || f.sd || f.may || f.men).length;
+    const filas = vis.map(f => {
+      const mov = f.e || f.te || f.ts || f.sd || f.may || f.men;
+      return `<tr class="${mov ? '' : 'z'}"><td>${esc(f.n)}<td>${f.ini}<td>${f.e}<td>${f.te || 0}<td>${f.ts || 0}<td>${f.sd || 0}<td>${f.may}<td>${f.men}<td><b>${f.fin}</b>`;
+    }).join('') || '<tr><td colspan="9">Sin productos para mostrar.';
+    const nombre = id => (F.find(f => f.id === id) || {}).n || id;
+    const log = d.log || [];
+    let det = '';
+    if (log.length) {
+      det = '<h4>Detalle de movimientos</h4><div class="s"><table class="tl"><tr><th>Hora<th>Movimiento<th>Producto<th>Cant.<th>Nota</tr>' +
+        log.map(e => `<tr><td>${esc(e.h || '')}<td>${esc(TIPOS[e.t] || e.t)}<td>${esc(nombre(e.pid))}<td>${e.q}<td>${esc(e.n || '')}`).join('') + '</table></div>';
+    } else {
+      const sal = F.flatMap(f => (f.nt || []).map(t => `<tr><td>${esc(f.n)}<td>${t.q}<td>${esc(t.n || '')}`));
+      if (sal.length) det = '<h4>Salidas a otros destinos</h4><div class="s"><table class="tl"><tr><th>Producto<th>Cant.<th>Destino / nota</tr>' + sal.join('') + '</table></div>';
+    }
+    return `<details ${i < 2 ? 'open' : ''}><summary><b>${esc(d.fecha)}</b>${d.abierto ? ' · día abierto (sin cerrar)' : ' · cerrado'} · ${con} producto${con === 1 ? '' : 's'} con movimiento</summary>` +
+      `<div class="s"><table><tr><th>Producto<th>Inicio<th>Entrada<th>Recibido<th>Enviado<th>Otro dest.<th>Mayor<th>Menor<th>Final</tr>${filas}</table></div>${det}</details>`;
+  }).join('');
+}
+$('repBuscar').oninput = drawRep;
 
 function drawLog() {
   const L = [...lg()].reverse();
@@ -782,6 +930,7 @@ $('copy').onclick = () => {
 
 // Cambio y renombrado de almacén
 $('alm').onchange = e => {
+  Object.keys(cantTmp).forEach(k => delete cantTmp[k]);
   R.act = +e.target.value;
   S = R.alm[R.act];
   $('out').replaceChildren();
@@ -1284,15 +1433,15 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js');
 }
 
+const TABS = { mov: 'pMov', cre: 'pCre', rep: 'pRep', cfg: 'pCfg' };
 const tab = t => {
-  $('pMov').hidden = t !== 'mov';
-  $('pCfg').hidden = t !== 'cfg';
-  $('tabMov').classList.toggle('on', t === 'mov');
-  $('tabCfg').classList.toggle('on', t === 'cfg');
+  Object.keys(TABS).forEach(k => {
+    $(TABS[k]).hidden = k !== t;
+    $('tab' + k[0].toUpperCase() + k.slice(1)).classList.toggle('on', k === t);
+  });
+  if (t === 'rep') drawRep();
 };
-$('tabMov').onclick = () => tab('mov');
-$('tabCfg').onclick = () => tab('cfg');
-$('tipo').onchange = () => { $('notaRow').hidden = $('tipo').value !== 'sd'; };
+Object.keys(TABS).forEach(k => { $('tab' + k[0].toUpperCase() + k.slice(1)).onclick = () => tab(k); });
 </script>
 </body>
 </html>
