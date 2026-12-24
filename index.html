@@ -61,6 +61,16 @@ dialog input{width:100%}
 details{background:var(--card);border-radius:8px;margin:8px 0;padding:8px 10px}summary{cursor:pointer;padding:4px 0}
 h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 .danger{border-color:var(--warn);color:var(--warn);font-weight:600}
+.prow2{padding:10px 6px;border-bottom:1px solid var(--line)}
+.prow2 .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.prow2 .top small{opacity:.75}
+.ctl{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.chips{display:flex;gap:4px;flex:1 1 235px}
+.chip{flex:1;padding:9px 0;min-width:40px;font-weight:700;font-size:13px}
+.chip.on{background:var(--main);color:#fff;border-color:var(--main)}
+.ctl .cq{width:90px}
+.prow2 .nt{width:100%;margin-top:6px}
+.aviso{background:var(--chip);border-radius:8px;padding:10px;margin:8px 0;font-weight:600}
 </style>
 </head>
 <body>
@@ -87,6 +97,7 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 
 <div class="tabs">
   <button id="tabMov" class="tab on">Movimientos</button>
+  <button id="tabRes" class="tab">Resumen</button>
   <button id="tabCre" class="tab">Créditos</button>
   <button id="tabRep" class="tab">Reportes</button>
   <button id="tabCfg" class="tab">Configuración</button>
@@ -95,32 +106,23 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 <section id="pMov">
 <h2>Registrar movimiento</h2>
 <div class="f"><input id="buscar" type="search" placeholder="Buscar por ID o nombre de producto..."></div>
-<div class="mv">
-  <div class="tabsv" id="tiposMov">
-    <button class="tab on" data-t="men">Venta minorista</button>
-    <button class="tab" data-t="may">Venta mayorista</button>
-    <button class="tab" data-t="e">Entrada</button>
-    <button class="tab" data-t="ts">Traslado al otro almacén</button>
-    <button class="tab" data-t="sd">Salida a otro destino</button>
-  </div>
-  <div>
-    <div class="f" id="notaRow" hidden><input id="nota" placeholder="Destino o nota (ej. Cliente Juan, Tienda Centro, merma)"></div>
-    <div id="listaMov"></div>
-  </div>
-</div>
-<small>Elige el tipo de movimiento en las pestañas, escribe la cantidad en el producto y pulsa Registrar (o Enter). Para corregir un error, usa la lista de abajo o registra la cantidad en negativo.</small>
+<small><b>E</b> Entrada · <b>Mn</b> Venta minorista · <b>My</b> Venta mayorista · <b>Tr</b> Traslado al otro almacén · <b>OD</b> Salida a otro destino. En cada producto: elige el tipo, escribe la cantidad y pulsa Registrar.</small>
+<div id="avisoMov" class="aviso" hidden></div>
+<div id="listaMov"></div>
+</section>
 
+<section id="pRes" hidden>
 <h2>Resumen del día</h2>
 <div class="s"><table id="tabla"></table></div>
 
-<h2>Movimientos de hoy</h2>
-<div class="s"><table id="logHoy"></table></div>
+<h2>Movimientos de hoy, por tipo</h2>
+<div id="logHoy"></div>
 <small>Edita o deshaz cada movimiento registrado. Los traslados se deshacen desde el almacén que envió.</small>
 
 <div class="f">
   <button class="p" id="cerrar">Cerrar el día</button>
   <button id="reabrir">Reabrir último cierre</button>
-  <button id="reiniciar" class="danger">Reiniciar: nuevo día en cero</button>
+  <button id="reiniciar" class="danger">Reiniciar inventario (todo a cero)</button>
 </div>
 
 <h2>Flyers e historial</h2>
@@ -131,7 +133,6 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
   <button id="copy">Copiar tabla (con ID)</button>
 </div>
 <div id="out"></div>
-
 </section>
 
 <section id="pCre" hidden>
@@ -416,10 +417,7 @@ function draw() {
   drawCred();
   if (!$('pRep').hidden) drawRep();
 
-  const q = ($('buscar').value || '').trim().toLowerCase();
-  const list = q
-    ? S.prods.filter(p => p.id.toLowerCase().includes(q) || p.n.toLowerCase().includes(q))
-    : S.prods;
+  const list = S.prods;
 
   $('tabla').innerHTML =
     '<tr><th>ID<th>Producto<th>Inicio<th>Entrada<th>Recibido<th>Enviado<th>Otro dest.<th>Mayor<th>Menor<th>Final<th></tr>' +
@@ -431,7 +429,7 @@ function draw() {
   const prevHist = $('hist').value;
   $('hist').innerHTML =
     '<option value="-1">Día abierto (sin cerrar)</option>' +
-    S.hist.map((h, i) => `<option value="${i}">${h.fecha}</option>`).reverse().join('');
+    S.hist.map((h, i) => `<option value="${i}">${h.fecha}${h.rei ? ' ' + (h.hora || '') + ' (reinicio)' : ''}</option>`).reverse().join('');
   if (prevHist && [...$('hist').options].some(o => o.value === prevHist)) $('hist').value = prevHist;
 }
 
@@ -501,28 +499,35 @@ function aplicarMov(p, t, q, nota, dest) {
 }
 
 const norm = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-let tipoMov = 'men';
-const cantTmp = {};
+const cantTmp = {}, selTipo = {}, notaTmp = {};
+const SIG = [['e', 'E', 'Entrada'], ['men', 'Mn', 'Venta minorista'], ['may', 'My', 'Venta mayorista'], ['ts', 'Tr', 'Traslado al otro almacén'], ['sd', 'OD', 'Salida a otro destino']];
 const nuevaClave = () => Date.now() + '-' + Math.random().toString(36).slice(2, 6);
 const horaAhora = () => new Date().toTimeString().slice(0, 5);
+function limpiarForm() {
+  [cantTmp, selTipo, notaTmp].forEach(o => Object.keys(o).forEach(k => delete o[k]));
+  $('avisoMov').hidden = true;
+}
 
 function drawLista() {
   const q = norm(($('buscar').value || '').trim());
   const list = S.prods.filter(p => !q || norm(p.n).includes(q) || norm(p.id).includes(q));
   $('listaMov').innerHTML = list.map(p => {
-    const f = fila(p);
-    return `<div class="prow"><div class="nm"><b>${esc(p.n)}</b><small>${esc(p.id)} · Existencia: ${f.fin}</small></div>` +
-      `<input type="number" step="any" inputmode="decimal" placeholder="Cant." data-q="${esc(p.id)}" value="${esc(cantTmp[p.id] ?? '')}">` +
-      `<button class="p" data-reg="${esc(p.id)}">Registrar</button></div>`;
+    const f = fila(p), id = esc(p.id), t = selTipo[p.id] || '';
+    return `<div class="prow2" data-p="${id}"><div class="top"><b>${esc(p.n)}</b><small>${id} · Existencia: ${f.fin}</small></div>` +
+      `<div class="ctl"><div class="chips">${SIG.map(([k, sg, nm]) => `<button type="button" class="chip${t === k ? ' on' : ''}" data-t="${k}" title="${nm}" aria-label="${nm}">${sg}</button>`).join('')}</div>` +
+      `<input type="number" step="any" inputmode="decimal" placeholder="Cant." class="cq" data-q="${id}" value="${esc(cantTmp[p.id] ?? '')}">` +
+      `<button class="p" data-reg="${id}">Registrar</button></div>` +
+      `<input class="nt" placeholder="Destino o nota (ej. Cliente Juan, merma)" data-n="${id}" value="${esc(notaTmp[p.id] ?? '')}"${t === 'sd' ? '' : ' hidden'}></div>`;
   }).join('') || `<div style="padding:12px;opacity:.7">${S.prods.length ? 'Sin resultados para esa búsqueda.' : 'Aún no hay productos. Agrégalos en Configuración.'}</div>`;
 }
 
 function registrarFila(pid) {
   const p = S.prods.find(x => x.id === pid);
-  const q = Number(cantTmp[pid]);
-  const t = tipoMov, nota = $('nota').value.trim();
-  if (!p || !Number.isFinite(q) || !q) return alert('Escribe una cantidad válida para ' + (p ? p.n : 'el producto') + '.');
-  if (t === 'sd' && q > 0 && !nota) { $('nota').focus(); return alert('Escribe el destino o una nota para esta salida.'); }
+  if (!p) return;
+  const t = selTipo[pid], q = Number(cantTmp[pid]), nota = (notaTmp[pid] || '').trim();
+  if (!t) return alert('Primero elige el tipo de movimiento de ' + p.n + ': E, Mn, My, Tr u OD.');
+  if (!Number.isFinite(q) || !q) return alert('Escribe una cantidad válida para ' + p.n + '.');
+  if (t === 'sd' && q > 0 && !nota) return alert('Escribe el destino o una nota para esta salida.');
   if (t === 'ts') {
     const o = R.alm[1 - R.act];
     const avisoFecha = S.fecha !== o.fecha ? `\n\n⚠ Aviso: ${S.nom} está en ${S.fecha} y ${o.nom} está en ${o.fecha}.` : '';
@@ -531,21 +536,34 @@ function registrarFila(pid) {
   const res = aplicarMov(p, t, q, nota);
   if (res.err) return alert(res.err);
   if (q > 0) lg().push({ k: nuevaClave(), pid: p.id, t, q, n: nota, did: res.did, h: horaAhora() });
-  delete cantTmp[pid];
+  delete cantTmp[pid]; delete selTipo[pid]; delete notaTmp[pid];
   save();
   draw();
+  $('avisoMov').textContent = `✔ ${p.n}: ${TIPOS[t]} ${q}. Existencia ahora: ${fila(p).fin}`;
+  $('avisoMov').hidden = false;
 }
 
-$('listaMov').oninput = e => { const id = e.target.dataset.q; if (id) cantTmp[id] = e.target.value; };
-$('listaMov').onkeydown = e => { if (e.key === 'Enter' && e.target.dataset.q) { e.preventDefault(); registrarFila(e.target.dataset.q); } };
-$('listaMov').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.reg) registrarFila(b.dataset.reg); };
-$('tiposMov').onclick = e => {
+$('listaMov').oninput = e => {
+  const q = e.target.dataset.q, n = e.target.dataset.n;
+  if (q) cantTmp[q] = e.target.value;
+  if (n) notaTmp[n] = e.target.value;
+};
+$('listaMov').onkeydown = e => {
+  const id = e.target.dataset.q || e.target.dataset.n;
+  if (e.key === 'Enter' && id) { e.preventDefault(); registrarFila(id); }
+};
+$('listaMov').onclick = e => {
   const b = e.target.closest('button');
   if (!b) return;
-  tipoMov = b.dataset.t;
-  [...$('tiposMov').children].forEach(x => x.classList.toggle('on', x === b));
-  $('notaRow').hidden = tipoMov !== 'sd';
-  if (tipoMov === 'sd') $('nota').focus();
+  if (b.dataset.reg) return registrarFila(b.dataset.reg);
+  if (b.dataset.t) {
+    const row = b.closest('.prow2'), pid = row.dataset.p;
+    selTipo[pid] = selTipo[pid] === b.dataset.t ? '' : b.dataset.t;
+    row.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.t === selTipo[pid]));
+    const nt = row.querySelector('.nt');
+    nt.hidden = selTipo[pid] !== 'sd';
+    (selTipo[pid] === 'sd' ? nt : row.querySelector('.cq')).focus();
+  }
 };
 
 // Sugerencias al escribir (usadas en Créditos)
@@ -646,7 +664,8 @@ function drawRep() {
   const q = norm(($('repBuscar').value || '').trim());
   const dias = [{ fecha: S.fecha, filas: S.prods.map(fila), log: lg(), abierto: true }, ...[...S.hist].reverse()];
   const cerrados = S.hist.length;
-  const resumenDias = `<p><b>Días registrados: ${cerrados}</b>${cerrados ? ' · del ' + esc(S.hist[0].fecha) + ' al ' + esc(S.hist[cerrados - 1].fecha) : ''}</p>`;
+  const fechas = [...new Set(S.hist.map(h => h.fecha))].sort();
+  const resumenDias = `<p><b>Días registrados: ${fechas.length}</b>${fechas.length ? ' · del ' + esc(fechas[0]) + ' al ' + esc(fechas[fechas.length - 1]) : ''} · ${cerrados} registro${cerrados === 1 ? '' : 's'} guardado${cerrados === 1 ? '' : 's'}</p>`;
   $('repDias').innerHTML = resumenDias + dias.map((d, i) => {
     const F = d.filas || [];
     const vis = F.filter(f => !q || norm(f.n).includes(q) || norm(f.id).includes(q));
@@ -659,24 +678,32 @@ function drawRep() {
     const log = d.log || [];
     let det = '';
     if (log.length) {
-      det = '<h4>Detalle de movimientos</h4><div class="s"><table class="tl"><tr><th>Hora<th>Movimiento<th>Producto<th>Cant.<th>Nota</tr>' +
-        log.map(e => `<tr><td>${esc(e.h || '')}<td>${esc(TIPOS[e.t] || e.t)}<td>${esc(nombre(e.pid))}<td>${e.q}<td>${esc(e.n || '')}`).join('') + '</table></div>';
+      det = '<h4>Detalle de movimientos por tipo</h4>' + logPorTipo(log, nombre, false);
     } else {
       const sal = F.flatMap(f => (f.nt || []).map(t => `<tr><td>${esc(f.n)}<td>${t.q}<td>${esc(t.n || '')}`));
       if (sal.length) det = '<h4>Salidas a otros destinos</h4><div class="s"><table class="tl"><tr><th>Producto<th>Cant.<th>Destino / nota</tr>' + sal.join('') + '</table></div>';
     }
-    return `<details ${i < 2 ? 'open' : ''}><summary><b>${esc(d.fecha)}</b>${d.abierto ? ' · día abierto (sin cerrar)' : ' · cerrado'} · ${con} producto${con === 1 ? '' : 's'} con movimiento</summary>` +
+    return `<details ${i < 2 ? 'open' : ''}><summary><b>${esc(d.fecha)}</b>${d.abierto ? ' · día abierto (sin cerrar)' : d.rei ? ' · reinicio ' + esc(d.hora || '') : ' · cerrado'} · ${con} producto${con === 1 ? '' : 's'} con movimiento</summary>` +
       `<div class="s"><table><tr><th>Producto<th>Inicio<th>Entrada<th>Recibido<th>Enviado<th>Otro dest.<th>Mayor<th>Menor<th>Final</tr>${filas}</table></div>${det}</details>`;
   }).join('');
 }
 $('repBuscar').oninput = drawRep;
 
+const ORDEN_TIPOS = ['men', 'may', 'e', 'ts', 'sd'];
+const TITULOS = { men: 'Ventas minoristas', may: 'Ventas mayoristas', e: 'Entradas', ts: 'Traslados enviados', sd: 'Salidas a otros destinos' };
+function logPorTipo(L, nombre, acciones) {
+  const bloques = ORDEN_TIPOS.map(t => {
+    const E = L.filter(e => e.t === t);
+    if (!E.length) return '';
+    return `<h4>${TITULOS[t]} (${E.length})</h4><div class="s"><table class="tl"><tr><th>Hora<th>Producto<th>Cant.<th>${t === 'sd' ? 'Destino / nota' : 'Nota'}${acciones ? '<th>' : ''}</tr>` +
+      E.slice().reverse().map(e => `<tr><td>${esc(e.h || '')}<td>${esc(nombre(e.pid))}<td>${e.q}<td>${esc(e.n || '')}` +
+        (acciones ? `<td><button data-lk="${esc(e.k)}" data-a="ed" aria-label="Editar">✎</button> <button data-lk="${esc(e.k)}" data-a="un" aria-label="Deshacer">↶</button>` : '')).join('') +
+      '</table></div>';
+  }).join('');
+  return bloques || '<p style="opacity:.7">Aún no hay movimientos registrados.</p>';
+}
 function drawLog() {
-  const L = [...lg()].reverse();
-  $('logHoy').innerHTML = '<tr><th>Hora<th>Movimiento<th>Producto<th>Cant.<th>Nota<th></tr>' + (L.map(e => {
-    const p = S.prods.find(x => x.id === e.pid);
-    return `<tr><td>${esc(e.h || '')}<td>${esc(TIPOS[e.t] || e.t)}<td>${esc(p ? p.n : e.pid)}<td>${e.q}<td>${esc(e.n || '')}<td><button data-lk="${esc(e.k)}" data-a="ed" aria-label="Editar">✎</button> <button data-lk="${esc(e.k)}" data-a="un" aria-label="Deshacer">↶</button>`;
-  }).join('') || '<tr><td colspan="6" style="text-align:left">Aún no hay movimientos registrados hoy.');
+  $('logHoy').innerHTML = logPorTipo(lg(), id => { const p = S.prods.find(x => x.id === id); return p ? p.n : id; }, true);
 }
 $('logHoy').onclick = e => {
   const btn = e.target.closest('button');
@@ -783,7 +810,7 @@ $('fEdit').onsubmit = e => {
 
 $('cerrar').onclick = () => {
   if (!S.prods.length) return;
-  if (S.hist.some(h => h.fecha === S.fecha)) return alert('Ese día ya está cerrado. Cambia la fecha.');
+  if (S.hist.some(h => h.fecha === S.fecha && !h.rei)) return alert('Ese día ya está cerrado. Cambia la fecha.');
   if (!confirm('¿Cerrar el día ' + S.fecha + '?')) return;
   S.hist.push({ fecha: S.fecha, filas: S.prods.map(fila), log: lg() });
   S.log = [];
@@ -836,31 +863,22 @@ const fechaLibre = a => {
   return f;
 };
 function reiniciarAlmacen(a) {
-  if (hayActividad(a)) a.hist.push({ fecha: a.fecha, filas: a.prods.map(p => filaEn(a, p)), log: a.log || [] });
+  if (hayActividad(a)) a.hist.push({ fecha: a.fecha, hora: horaAhora(), rei: true, filas: a.prods.map(p => filaEn(a, p)), log: a.log || [] });
   a.prods.forEach(p => { p.stock = 0; });
   a.mov = {};
   a.log = [];
-  a.fecha = fechaLibre(a);
+  a.fecha = hoy();
 }
 
 $('reiniciar').onclick = () => {
-  const a = S, o = R.alm[1 - R.act];
-  if (!a.prods.length) return alert('Aún no hay productos en este almacén.');
-  if (hayActividad(a) && a.hist.some(h => h.fecha === a.fecha)) return alert('El día ' + a.fecha + ' ya está en el historial de ' + a.nom + '. Cambia la fecha del día abierto y vuelve a intentarlo.');
-  if (!confirm('¿Reiniciar ' + a.nom + ' para empezar un día nuevo?\n\n• El día ' + a.fecha + ' se guarda en el historial, con todos sus movimientos.\n• Las existencias de todos los productos quedan en 0.\n• Los productos y los créditos pendientes se conservan.\n\nSi te equivocas, "Reabrir último cierre" lo deshace.')) return;
-  let otro = false;
-  if (hayActividad(o)) {
-    if (o.hist.some(h => h.fecha === o.fecha)) alert('El día ' + o.fecha + ' de ' + o.nom + ' ya está en su historial, así que ese almacén no se reinicia. Cambia su fecha y reinícialo aparte.');
-    else otro = confirm('¿Reiniciar también ' + o.nom + '? Su día ' + o.fecha + ' se guardará igual y sus existencias quedarán en 0.');
-  }
-  const dias = a.hist.length;
-  reiniciarAlmacen(a);
-  if (otro) reiniciarAlmacen(o);
-  Object.keys(cantTmp).forEach(k => delete cantTmp[k]);
+  if (!R.alm.some(a => a.prods.length)) return alert('Aún no hay productos.');
+  if (!confirm('¿REINICIAR TODO EL INVENTARIO ahora?\n\n• Las existencias de todos los productos de ' + R.alm.map(a => a.nom).join(' y ') + ' quedan en 0.\n• Antes se guarda en el historial lo que había (con fecha y hora), con todos sus movimientos.\n• Los productos y los créditos pendientes se conservan.\n\n"Reabrir último cierre" lo deshace en cada almacén.')) return;
+  R.alm.forEach(reiniciarAlmacen);
+  limpiarForm();
   $('out').replaceChildren();
   save();
   draw();
-  alert('Listo. El día quedó guardado' + (otro ? ' en los dos almacenes' : '') + ' (días registrados en ' + a.nom + ': ' + a.hist.length + '). Puedes verlo en la pestaña Reportes.\n\nPara cargar las cantidades nuevas, registra una Entrada por producto, o usa ✎ en el resumen, o importa un CSV o Sheets.');
+  alert('Listo. El inventario quedó en 0 y lo anterior está guardado en la pestaña Reportes.\n\nPara cargar las cantidades nuevas: registra una Entrada por producto, o usa ✎ en el Resumen, o importa un CSV o Sheets.');
 };
 
 // Flyers y tabla copiable
@@ -978,7 +996,7 @@ $('copy').onclick = () => {
 
 // Cambio y renombrado de almacén
 $('alm').onchange = e => {
-  Object.keys(cantTmp).forEach(k => delete cantTmp[k]);
+  limpiarForm();
   R.act = +e.target.value;
   S = R.alm[R.act];
   $('out').replaceChildren();
@@ -1512,7 +1530,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js');
 }
 
-const TABS = { mov: 'pMov', cre: 'pCre', rep: 'pRep', cfg: 'pCfg' };
+const TABS = { mov: 'pMov', res: 'pRes', cre: 'pCre', rep: 'pRep', cfg: 'pCfg' };
 const tab = t => {
   Object.keys(TABS).forEach(k => {
     $(TABS[k]).hidden = k !== t;
