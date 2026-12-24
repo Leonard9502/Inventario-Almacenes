@@ -60,6 +60,7 @@ dialog input{width:100%}
 .tl td,.tl th{text-align:left}.z td{opacity:.5}
 details{background:var(--card);border-radius:8px;margin:8px 0;padding:8px 10px}summary{cursor:pointer;padding:4px 0}
 h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
+.danger{border-color:var(--warn);color:var(--warn);font-weight:600}
 </style>
 </head>
 <body>
@@ -119,6 +120,7 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 <div class="f">
   <button class="p" id="cerrar">Cerrar el día</button>
   <button id="reabrir">Reabrir último cierre</button>
+  <button id="reiniciar" class="danger">Reiniciar: nuevo día en cero</button>
 </div>
 
 <h2>Flyers e historial</h2>
@@ -643,7 +645,9 @@ $('pCre').onclick = e => {
 function drawRep() {
   const q = norm(($('repBuscar').value || '').trim());
   const dias = [{ fecha: S.fecha, filas: S.prods.map(fila), log: lg(), abierto: true }, ...[...S.hist].reverse()];
-  $('repDias').innerHTML = dias.map((d, i) => {
+  const cerrados = S.hist.length;
+  const resumenDias = `<p><b>Días registrados: ${cerrados}</b>${cerrados ? ' · del ' + esc(S.hist[0].fecha) + ' al ' + esc(S.hist[cerrados - 1].fecha) : ''}</p>`;
+  $('repDias').innerHTML = resumenDias + dias.map((d, i) => {
     const F = d.filas || [];
     const vis = F.filter(f => !q || norm(f.n).includes(q) || norm(f.id).includes(q));
     const con = F.filter(f => f.e || f.te || f.ts || f.sd || f.may || f.men).length;
@@ -814,6 +818,49 @@ $('reabrir').onclick = () => {
   });
   save();
   draw();
+};
+
+// ---------- Reinicio: guarda el día y deja las existencias en cero
+const filaEn = (a, p) => {
+  const m = a.mov[p.id] || {};
+  return { id: p.id, n: p.n, ini: p.stock, e: m.e || 0, may: m.may || 0, men: m.men || 0, te: m.te || 0, ts: m.ts || 0, sd: m.sd || 0, nt: m.nt || [], fin: calcFin(p.stock, m) };
+};
+const hayActividad = a => a.prods.some(p => p.stock || Object.keys(a.mov[p.id] || {}).length);
+const fechaLibre = a => {
+  let f = hoy();
+  while (a.hist.some(h => h.fecha === f)) {
+    const d = new Date(f + 'T12:00');
+    d.setDate(d.getDate() + 1);
+    f = d.toISOString().slice(0, 10);
+  }
+  return f;
+};
+function reiniciarAlmacen(a) {
+  if (hayActividad(a)) a.hist.push({ fecha: a.fecha, filas: a.prods.map(p => filaEn(a, p)), log: a.log || [] });
+  a.prods.forEach(p => { p.stock = 0; });
+  a.mov = {};
+  a.log = [];
+  a.fecha = fechaLibre(a);
+}
+
+$('reiniciar').onclick = () => {
+  const a = S, o = R.alm[1 - R.act];
+  if (!a.prods.length) return alert('Aún no hay productos en este almacén.');
+  if (hayActividad(a) && a.hist.some(h => h.fecha === a.fecha)) return alert('El día ' + a.fecha + ' ya está en el historial de ' + a.nom + '. Cambia la fecha del día abierto y vuelve a intentarlo.');
+  if (!confirm('¿Reiniciar ' + a.nom + ' para empezar un día nuevo?\n\n• El día ' + a.fecha + ' se guarda en el historial, con todos sus movimientos.\n• Las existencias de todos los productos quedan en 0.\n• Los productos y los créditos pendientes se conservan.\n\nSi te equivocas, "Reabrir último cierre" lo deshace.')) return;
+  let otro = false;
+  if (hayActividad(o)) {
+    if (o.hist.some(h => h.fecha === o.fecha)) alert('El día ' + o.fecha + ' de ' + o.nom + ' ya está en su historial, así que ese almacén no se reinicia. Cambia su fecha y reinícialo aparte.');
+    else otro = confirm('¿Reiniciar también ' + o.nom + '? Su día ' + o.fecha + ' se guardará igual y sus existencias quedarán en 0.');
+  }
+  const dias = a.hist.length;
+  reiniciarAlmacen(a);
+  if (otro) reiniciarAlmacen(o);
+  Object.keys(cantTmp).forEach(k => delete cantTmp[k]);
+  $('out').replaceChildren();
+  save();
+  draw();
+  alert('Listo. El día quedó guardado' + (otro ? ' en los dos almacenes' : '') + ' (días registrados en ' + a.nom + ': ' + a.hist.length + '). Puedes verlo en la pestaña Reportes.\n\nPara cargar las cantidades nuevas, registra una Entrada por producto, o usa ✎ en el resumen, o importa un CSV o Sheets.');
 };
 
 // Flyers y tabla copiable
