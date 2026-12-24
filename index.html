@@ -71,6 +71,18 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 .ctl .cq{width:90px}
 .prow2 .nt{width:100%;margin-top:6px}
 .aviso{background:var(--chip);border-radius:8px;padding:10px;margin:8px 0;font-weight:600}
+.prow2.sel{background:var(--chip);border-radius:8px}
+.prow2 .top{flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:8px}
+.prow2 .nm{flex:1;min-width:0}.prow2 .nm b{display:block;overflow-wrap:anywhere}.prow2 .nm small{opacity:.7}
+.ex{min-width:40px;text-align:center;font-weight:700;background:var(--chip);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+.prow2.sel .ex{background:var(--card)}
+.chips{display:flex;gap:4px;flex:none}
+.chip{width:30px;height:30px;min-width:0;flex:none;padding:0;font-size:11px;font-weight:700;border-radius:6px}
+.ed{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.ed .tl2{font-weight:700;flex:1 1 100%}
+.ed .cq{width:92px}.ed .nt{flex:1 1 150px;width:auto;margin:0}
+#dlgReset{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;max-width:430px;width:92%;padding:16px}
+#dlgReset::backdrop{background:rgba(0,0,0,.55)}
 </style>
 </head>
 <body>
@@ -112,6 +124,7 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 </section>
 
 <section id="pRes" hidden>
+<div id="avisoRes" class="aviso" hidden></div>
 <h2>Resumen del día</h2>
 <div class="s"><table id="tabla"></table></div>
 
@@ -134,6 +147,13 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 </div>
 <div id="out"></div>
 </section>
+
+<dialog id="dlgReset">
+  <h3 style="margin-top:0">Reiniciar inventario</h3>
+  <p id="resetTxt"></p>
+  <label style="display:block;margin:8px 0"><input type="checkbox" id="resetProd" style="width:auto"> Borrar también la lista de productos</label>
+  <div class="f"><button id="resetNo">Cancelar</button><button id="resetSi" class="danger">Sí, borrar todo ahora</button></div>
+</dialog>
 
 <section id="pCre" hidden>
 <h2>Nuevo crédito de trabajador</h2>
@@ -513,11 +533,14 @@ function drawLista() {
   const list = S.prods.filter(p => !q || norm(p.n).includes(q) || norm(p.id).includes(q));
   $('listaMov').innerHTML = list.map(p => {
     const f = fila(p), id = esc(p.id), t = selTipo[p.id] || '';
-    return `<div class="prow2" data-p="${id}"><div class="top"><b>${esc(p.n)}</b><small>${id} · Existencia: ${f.fin}</small></div>` +
-      `<div class="ctl"><div class="chips">${SIG.map(([k, sg, nm]) => `<button type="button" class="chip${t === k ? ' on' : ''}" data-t="${k}" title="${nm}" aria-label="${nm}">${sg}</button>`).join('')}</div>` +
+    const nombreTipo = (SIG.find(x => x[0] === t) || [])[2] || '';
+    return `<div class="prow2${t ? ' sel' : ''}" data-p="${id}"><div class="top"><div class="nm"><b>${esc(p.n)}</b><small>${id}</small></div>` +
+      `<span class="ex" title="Existencia">${f.fin}</span>` +
+      `<div class="chips">${SIG.map(([k, sg, nm]) => `<button type="button" class="chip${t === k ? ' on' : ''}" data-t="${k}" title="${nm}" aria-label="${nm}">${sg}</button>`).join('')}</div></div>` +
+      `<div class="ed"${t ? '' : ' hidden'}><span class="tl2">${esc(nombreTipo)}</span>` +
       `<input type="number" step="any" inputmode="decimal" placeholder="Cant." class="cq" data-q="${id}" value="${esc(cantTmp[p.id] ?? '')}">` +
-      `<button class="p" data-reg="${id}">Registrar</button></div>` +
-      `<input class="nt" placeholder="Destino o nota (ej. Cliente Juan, merma)" data-n="${id}" value="${esc(notaTmp[p.id] ?? '')}"${t === 'sd' ? '' : ' hidden'}></div>`;
+      `<input class="nt" placeholder="Destino o nota (ej. Cliente Juan, merma)" data-n="${id}" value="${esc(notaTmp[p.id] ?? '')}"${t === 'sd' ? '' : ' hidden'}>` +
+      `<button class="p" data-reg="${id}">Registrar</button></div></div>`;
   }).join('') || `<div style="padding:12px;opacity:.7">${S.prods.length ? 'Sin resultados para esa búsqueda.' : 'Aún no hay productos. Agrégalos en Configuración.'}</div>`;
 }
 
@@ -559,10 +582,14 @@ $('listaMov').onclick = e => {
   if (b.dataset.t) {
     const row = b.closest('.prow2'), pid = row.dataset.p;
     selTipo[pid] = selTipo[pid] === b.dataset.t ? '' : b.dataset.t;
-    row.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.t === selTipo[pid]));
+    const t = selTipo[pid];
+    row.classList.toggle('sel', !!t);
+    row.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.t === t));
+    row.querySelector('.ed').hidden = !t;
+    row.querySelector('.tl2').textContent = (SIG.find(x => x[0] === t) || [])[2] || '';
     const nt = row.querySelector('.nt');
-    nt.hidden = selTipo[pid] !== 'sd';
-    (selTipo[pid] === 'sd' ? nt : row.querySelector('.cq')).focus();
+    nt.hidden = t !== 'sd';
+    if (t) (t === 'sd' ? row.querySelector('.cq') : row.querySelector('.cq')).focus();
   }
 };
 
@@ -870,15 +897,35 @@ function reiniciarAlmacen(a) {
   a.fecha = hoy();
 }
 
-$('reiniciar').onclick = () => {
-  if (!R.alm.some(a => a.prods.length)) return alert('Aún no hay productos.');
-  if (!confirm('¿REINICIAR TODO EL INVENTARIO ahora?\n\n• Las existencias de todos los productos de ' + R.alm.map(a => a.nom).join(' y ') + ' quedan en 0.\n• Antes se guarda en el historial lo que había (con fecha y hora), con todos sus movimientos.\n• Los productos y los créditos pendientes se conservan.\n\n"Reabrir último cierre" lo deshace en cada almacén.')) return;
-  R.alm.forEach(reiniciarAlmacen);
+function mostrarAvisoRes(txt) {
+  $('avisoRes').textContent = txt;
+  $('avisoRes').hidden = false;
+  clearTimeout(mostrarAvisoRes.t);
+  mostrarAvisoRes.t = setTimeout(() => { $('avisoRes').hidden = true; }, 12000);
+}
+function ejecutarReinicio(borrarProductos) {
+  R.alm.forEach(a => {
+    reiniciarAlmacen(a);
+    if (borrarProductos) { a.prods = []; a.mov = {}; }
+  });
   limpiarForm();
   $('out').replaceChildren();
   save();
   draw();
-  alert('Listo. El inventario quedó en 0 y lo anterior está guardado en la pestaña Reportes.\n\nPara cargar las cantidades nuevas: registra una Entrada por producto, o usa ✎ en el Resumen, o importa un CSV o Sheets.');
+  mostrarAvisoRes('✔ Inventario reiniciado a las ' + horaAhora() + (borrarProductos ? ' y lista de productos borrada' : ' (existencias en 0)') + '. Lo que había quedó guardado en Reportes.');
+}
+$('reiniciar').onclick = () => {
+  if (!R.alm.some(a => a.prods.length)) return mostrarAvisoRes('Aún no hay productos que reiniciar.');
+  $('resetTxt').textContent = 'Se dejan en 0 las existencias de ' + R.alm.map(a => a.nom).join(' y ') + '. Antes se guarda en Reportes lo que había (fecha, hora y movimientos). Los créditos pendientes se conservan. "Reabrir último cierre" lo deshace en cada almacén.';
+  $('resetProd').checked = false;
+  if ($('dlgReset').showModal) $('dlgReset').showModal();
+  else if (confirm('¿Reiniciar todo el inventario ahora?')) ejecutarReinicio(false);
+};
+$('resetNo').onclick = () => $('dlgReset').close();
+$('resetSi').onclick = () => {
+  const borrar = $('resetProd').checked;
+  $('dlgReset').close();
+  ejecutarReinicio(borrar);
 };
 
 // Flyers y tabla copiable
