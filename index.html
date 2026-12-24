@@ -81,8 +81,8 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 .ed{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
 .ed .tl2{font-weight:700;flex:1 1 100%}
 .ed .cq{width:92px}.ed .nt{flex:1 1 150px;width:auto;margin:0}
-#dlgReset{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;max-width:430px;width:92%;padding:16px}
-#dlgReset::backdrop{background:rgba(0,0,0,.55)}
+#dlgReset,#dlgPreg,#dlgAviso{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;max-width:430px;width:92%;padding:16px}
+#dlgReset::backdrop,#dlgPreg::backdrop,#dlgAviso::backdrop{background:rgba(0,0,0,.55)}
 </style>
 </head>
 <body>
@@ -147,6 +147,16 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 </div>
 <div id="out"></div>
 </section>
+
+<dialog id="dlgPreg">
+  <p id="pregTxt" style="white-space:pre-wrap;margin-top:0"></p>
+  <input id="pregIn" hidden style="width:100%;margin-bottom:8px">
+  <div class="f"><button id="pregNo">Cancelar</button><button id="pregSi" class="p">Aceptar</button></div>
+</dialog>
+<dialog id="dlgAviso">
+  <p id="avisoTxt" style="white-space:pre-wrap;margin-top:0"></p>
+  <div class="f"><button id="avisoOk" class="p">Aceptar</button></div>
+</dialog>
 
 <dialog id="dlgReset">
   <h3 style="margin-top:0">Reiniciar inventario</h3>
@@ -257,6 +267,41 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 <script src="config.js"></script>
 <script>
 const $ = i => document.getElementById(i);
+
+// Preguntas y avisos dentro de la app (no dependen de los cuadros del navegador, que a veces están bloqueados)
+let colaDlg = Promise.resolve();
+function mostrarDlg(msg, conInput, valor, o) {
+  return new Promise(res => {
+    const d = $('dlgPreg');
+    if (!d.showModal) return res(conInput ? window.prompt(msg, valor) : window.confirm(msg));
+    $('pregTxt').textContent = msg;
+    $('pregIn').hidden = !conInput;
+    $('pregIn').value = valor == null ? '' : valor;
+    $('pregSi').textContent = o.si || 'Aceptar';
+    $('pregNo').textContent = o.no || 'Cancelar';
+    d.returnValue = '';
+    d.onclose = () => res(d.returnValue === 'ok' ? (conInput ? $('pregIn').value : true) : (conInput ? null : false));
+    $('pregSi').onclick = () => { d.returnValue = 'ok'; d.close(); };
+    $('pregNo').onclick = () => { d.returnValue = ''; d.close(); };
+    $('pregIn').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('pregSi').click(); } };
+    d.showModal();
+    if (conInput) { $('pregIn').focus(); $('pregIn').select(); }
+  });
+}
+function pregunta(msg, conInput, valor, o) {
+  const p = colaDlg.then(() => mostrarDlg(msg, conInput, valor, o || {}));
+  colaDlg = p.catch(() => {});
+  return p;
+}
+const preguntar = (msg, o) => pregunta(msg, false, '', o);
+const pedir = (msg, valor) => pregunta(msg, true, valor, {});
+window.alert = m => {
+  const d = $('dlgAviso');
+  const t = String(m);
+  $('avisoTxt').textContent = d.open ? $('avisoTxt').textContent + '\n\n' + t : t;
+  if (!d.open && d.showModal) d.showModal();
+};
+$('avisoOk').onclick = () => $('dlgAviso').close();
 const K = 'inventario-v1';
 const SK = 'inventario-sync';
 const GSK = 'inventario-gsheets';
@@ -544,7 +589,7 @@ function drawLista() {
   }).join('') || `<div style="padding:12px;opacity:.7">${S.prods.length ? 'Sin resultados para esa búsqueda.' : 'Aún no hay productos. Agrégalos en Configuración.'}</div>`;
 }
 
-function registrarFila(pid) {
+async function registrarFila(pid) {
   const p = S.prods.find(x => x.id === pid);
   if (!p) return;
   const t = selTipo[pid], q = Number(cantTmp[pid]), nota = (notaTmp[pid] || '').trim();
@@ -554,7 +599,7 @@ function registrarFila(pid) {
   if (t === 'ts') {
     const o = R.alm[1 - R.act];
     const avisoFecha = S.fecha !== o.fecha ? `\n\n⚠ Aviso: ${S.nom} está en ${S.fecha} y ${o.nom} está en ${o.fecha}.` : '';
-    if (!confirm(`${q} de [${p.id}] ${p.n}: ${S.nom} → ${o.nom}.${avisoFecha}\n\n¿Confirmar traslado?`)) return;
+    if (!await preguntar(`${q} de [${p.id}] ${p.n}: ${S.nom} → ${o.nom}.${avisoFecha}\n\n¿Confirmar traslado?`)) return;
   }
   const res = aplicarMov(p, t, q, nota);
   if (res.err) return alert(res.err);
@@ -659,22 +704,22 @@ function drawCred() {
     : '<p style="opacity:.7">Aún no hay pagos confirmados.</p>';
 }
 
-$('pCre').onclick = e => {
+$('pCre').onclick = async e => {
   const b = e.target.closest('button[data-cid]');
   if (!b) return;
   const x = cr().find(c => c.id === b.dataset.cid);
   if (!x) return;
   const a = b.dataset.a;
   if (a === 'pay') {
-    if (!confirm(`¿${x.w} ya pagó ${x.q} de ${x.pn}?`)) return;
+    if (!await preguntar(`¿${x.w} ya pagó ${x.q} de ${x.pn}?`)) return;
     x.pg = true; x.fp = S.fecha;
   } else if (a === 'unpay') {
-    if (!confirm('¿Marcar como pendiente otra vez?')) return;
+    if (!await preguntar('¿Marcar como pendiente otra vez?')) return;
     x.pg = false; x.fp = '';
   } else if (a === 'del') {
-    if (!confirm(`¿Eliminar el registro de ${x.w} (${x.q} de ${x.pn})?`)) return;
+    if (!await preguntar(`¿Eliminar el registro de ${x.w} (${x.q} de ${x.pn})?`)) return;
     const i = x.lk ? lg().findIndex(l => l.k === x.lk) : -1;
-    if (i >= 0 && confirm(`Esa salida aún está en los movimientos de hoy. ¿Devolver también ${x.q} de ${x.pn} al inventario?`)) {
+    if (i >= 0 && await preguntar(`Esa salida aún está en los movimientos de hoy. ¿Devolver también ${x.q} de ${x.pn} al inventario?`)) {
       const p = S.prods.find(q => q.id === x.pid);
       const res = p ? aplicarMov(p, 'sd', -x.q, 'Crédito: ' + x.w) : { err: 'El producto ya no existe.' };
       if (res.err) return alert('No se pudo devolver al inventario. ' + res.err);
@@ -732,7 +777,7 @@ function logPorTipo(L, nombre, acciones) {
 function drawLog() {
   $('logHoy').innerHTML = logPorTipo(lg(), id => { const p = S.prods.find(x => x.id === id); return p ? p.n : id; }, true);
 }
-$('logHoy').onclick = e => {
+$('logHoy').onclick = async e => {
   const btn = e.target.closest('button');
   if (!btn) return;
   const i = lg().findIndex(x => x.k === btn.dataset.lk);
@@ -741,7 +786,7 @@ $('logHoy').onclick = e => {
   if (!p) return alert('Ese producto ya no existe en este almacén.');
 
   if (btn.dataset.a === 'un') {
-    if (!confirm(`¿Deshacer: ${TIPOS[en.t]} de ${en.q} de ${p.n}${en.n ? ' (' + en.n + ')' : ''}?`)) return;
+    if (!await preguntar(`¿Deshacer: ${TIPOS[en.t]} de ${en.q} de ${p.n}${en.n ? ' (' + en.n + ')' : ''}?`)) return;
     const res = aplicarMov(p, en.t, -en.q, en.n, { did: en.did });
     if (res.err) return alert('No se pudo deshacer. ' + res.err);
     lg().splice(i, 1);
@@ -750,11 +795,11 @@ $('logHoy').onclick = e => {
     return;
   }
 
-  const nq = Number(prompt('Nueva cantidad', en.q));
+  const nq = Number(await pedir('Nueva cantidad', en.q));
   if (!Number.isFinite(nq) || nq <= 0) return;
   let nn = en.n;
   if (en.t === 'sd') {
-    nn = (prompt('Destino o nota', en.n) || '').trim();
+    nn = (await pedir('Destino o nota', en.n) || '').trim();
     if (!nn) return alert('El destino o nota es obligatorio.');
   }
   const un = aplicarMov(p, en.t, -en.q, en.n, { did: en.did });
@@ -771,7 +816,7 @@ $('logHoy').onclick = e => {
 
 // Edición con modal <dialog>
 let editTarget = null;
-$('tabla').onclick = e => {
+$('tabla').onclick = async e => {
   const btn = e.target.closest('button');
   if (!btn) return;
   const b = btn.dataset;
@@ -779,7 +824,7 @@ $('tabla').onclick = e => {
   if (!p) return;
 
   if (b.del) {
-    if (!confirm(`¿Borrar [${p.id}] ${p.n}? Sus días cerrados se conservan.`)) return;
+    if (!await preguntar(`¿Borrar [${p.id}] ${p.n}? Sus días cerrados se conservan.`)) return;
     S.prods = S.prods.filter(x => x !== p);
     delete S.mov[p.id];
     save();
@@ -835,10 +880,10 @@ $('fEdit').onsubmit = e => {
   draw();
 };
 
-$('cerrar').onclick = () => {
+$('cerrar').onclick = async () => {
   if (!S.prods.length) return;
   if (S.hist.some(h => h.fecha === S.fecha && !h.rei)) return alert('Ese día ya está cerrado. Cambia la fecha.');
-  if (!confirm('¿Cerrar el día ' + S.fecha + '?')) return;
+  if (!await preguntar('¿Cerrar el día ' + S.fecha + '?')) return;
   S.hist.push({ fecha: S.fecha, filas: S.prods.map(fila), log: lg() });
   S.log = [];
   S.prods.forEach(p => p.stock = fila(p).fin);
@@ -852,11 +897,11 @@ $('cerrar').onclick = () => {
   flyer('v');
 };
 
-$('reabrir').onclick = () => {
+$('reabrir').onclick = async () => {
   const h = S.hist.at(-1);
   if (!h) return;
   if (Object.keys(S.mov).length) return alert('Ya hay movimientos en el día nuevo.');
-  if (!confirm('¿Reabrir ' + h.fecha + '?')) return;
+  if (!await preguntar('¿Reabrir ' + h.fecha + '?')) return;
   S.hist.pop();
   S.fecha = h.fecha;
   S.mov = {};
@@ -914,12 +959,12 @@ function ejecutarReinicio(borrarProductos) {
   draw();
   mostrarAvisoRes('✔ Inventario reiniciado a las ' + horaAhora() + (borrarProductos ? ' y lista de productos borrada' : ' (existencias en 0)') + '. Lo que había quedó guardado en Reportes.');
 }
-$('reiniciar').onclick = () => {
+$('reiniciar').onclick = async () => {
   if (!R.alm.some(a => a.prods.length)) return mostrarAvisoRes('Aún no hay productos que reiniciar.');
   $('resetTxt').textContent = 'Se dejan en 0 las existencias de ' + R.alm.map(a => a.nom).join(' y ') + '. Antes se guarda en Reportes lo que había (fecha, hora y movimientos). Los créditos pendientes se conservan. "Reabrir último cierre" lo deshace en cada almacén.';
   $('resetProd').checked = false;
   if ($('dlgReset').showModal) $('dlgReset').showModal();
-  else if (confirm('¿Reiniciar todo el inventario ahora?')) ejecutarReinicio(false);
+  else if (await preguntar('¿Reiniciar todo el inventario ahora?')) ejecutarReinicio(false);
 };
 $('resetNo').onclick = () => $('dlgReset').close();
 $('resetSi').onclick = () => {
@@ -1050,8 +1095,8 @@ $('alm').onchange = e => {
   local();
   draw();
 };
-$('ren').onclick = () => {
-  const n = prompt('Nombre del almacén', S.nom);
+$('ren').onclick = async () => {
+  const n = await pedir('Nombre del almacén', S.nom);
   if (n && n.trim()) {
     S.nom = n.trim();
     save();
@@ -1283,7 +1328,7 @@ $('gsImp').onclick = async () => {
       return alert(resumen + (ops.skipped.length ? '\n\nDetalles:\n' + ops.skipped.slice(0, 8).join('\n') : '\n\nEl inventario ya está al día.'));
     }
 
-    if (!confirm(resumen + '\n\nAceptar = IMPORTAR estos cambios.\nCancelar = NO importar nada.')) {
+    if (!await preguntar(resumen + '\n\nAceptar = IMPORTAR estos cambios.\nCancelar = NO importar nada.')) {
       renderGsStatus('NO se importó nada (pulsaste Cancelar). Se habían leído ' + rows.length + ' filas: ' + ops.add.length + ' nuevos, ' + ops.upd.length + ' actualizados, ' + ops.del.length + ' a eliminar. Vuelve a pulsar "Traer cambios de Sheets" y elige Aceptar.', false);
       return;
     }
@@ -1381,7 +1426,7 @@ $('icsv').onchange = async e => {
 
   e.target.value = '';
   if (!ok.length) return alert('No encontré filas válidas en el CSV.');
-  if (!confirm(`Importar ${ok.length} productos en ${S.nom}${mal ? ` (${mal} filas no válidas se omiten)` : ''}?`)) return;
+  if (!await preguntar(`Importar ${ok.length} productos en ${S.nom}${mal ? ` (${mal} filas no válidas se omiten)` : ''}?`)) return;
 
   let no = 0;
   ok.forEach(([id, n, q]) => {
@@ -1415,7 +1460,7 @@ $('imp').onchange = async e => {
     const d = JSON.parse(await e.target.files[0].text());
     const n = migrar(d).data;
     if (n.alm.length !== 2 || !n.alm.every(a => Array.isArray(a.prods) && Array.isArray(a.hist))) throw 0;
-    if (confirm('Esto reemplaza los datos actuales. ¿Continuar?')) {
+    if (await preguntar('Esto reemplaza los datos actuales. ¿Continuar?')) {
       R = n;
       S = R.alm[R.act] || R.alm[0];
       $('out').replaceChildren();
@@ -1445,7 +1490,7 @@ function adoptar() {
   draw();
 }
 
-function sync() {
+async function sync() {
   if (!user || !conectado || ocupado || remoto === undefined) {
     return estado(!db ? 'Nube sin configurar' : !user ? 'Inicia sesión para sincronizar' : 'Sin conexión con la nube');
   }
@@ -1455,7 +1500,10 @@ function sync() {
       return estado('Sincronizado');
     }
     descargar();
-    if (confirm('Hay cambios aquí y también en la nube. Se descargó un respaldo de este aparato.\n\nAceptar: usar los datos de la nube.\nCancelar: conservar los de este aparato.')) {
+    ocupado = true;
+    const usarNube = await preguntar('Hay cambios aquí y también en la nube. Ya se descargó un respaldo de este aparato.\n\n¿Qué datos quieres conservar?', { si: 'Usar los de la nube', no: 'Conservar los de este aparato' });
+    ocupado = false;
+    if (usarNube) {
       adoptar();
       return estado('Sincronizado');
     }
@@ -1550,18 +1598,18 @@ if (window.FB && window.firebase) {
     if (m) return alert(m);
     firebase.auth().signInWithEmailAndPassword(c.email, c.pass).catch(errorAuth);
   };
-  $('crear').onclick = () => {
+  $('crear').onclick = async () => {
     const c = credenciales($('mail').value, $('clave').value);
     if (c.antiguo) return alert('Para crear un usuario escribe solo un nombre, sin @.');
     const m = validar(c);
     if (m) return alert(m);
-    const pin2 = prompt('Repite el PIN para confirmar');
+    const pin2 = await pedir('Repite el PIN para confirmar');
     if (pin2 === null) return;
     if (pin2 !== $('clave').value) return alert('Los PIN no coinciden.');
     firebase.auth().createUserWithEmailAndPassword(c.email, c.pass).catch(errorAuth);
   };
-  $('salir').onclick = () => {
-    if (confirm('¿Cerrar sesión en la nube? Tus datos siguen guardados en este aparato.')) firebase.auth().signOut();
+  $('salir').onclick = async () => {
+    if (await preguntar('¿Cerrar sesión en la nube? Tus datos siguen guardados en este aparato.')) firebase.auth().signOut();
   };
 } else if (window.FB) {
   estado('No se pudo cargar la nube. Abre la app con internet.');
