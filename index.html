@@ -86,6 +86,8 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 button.ex{cursor:pointer;font:inherit;font-weight:700;color:var(--ink);background:var(--chip);border:1px dashed var(--main);padding:4px 6px;min-width:44px}
 .pos{color:var(--ok);font-weight:700}.neg{color:var(--warn);font-weight:700}
 .cuaIn{width:84px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
+.exbig{font-size:20px;background:var(--chip);border-radius:10px;padding:12px;margin:8px 0}
 </style>
 </head>
 <body>
@@ -114,6 +116,7 @@ button.ex{cursor:pointer;font:inherit;font-weight:700;color:var(--ink);backgroun
   <button id="tabMov" class="tab on">Movimientos</button>
   <button id="tabRes" class="tab">Resumen</button>
   <button id="tabExi" class="tab">Existencias</button>
+  <button id="tabCon" class="tab">Contenedor</button>
   <button id="tabCre" class="tab">Créditos</button>
   <button id="tabRep" class="tab">Reportes</button>
   <button id="tabCfg" class="tab">Configuración</button>
@@ -122,8 +125,25 @@ button.ex{cursor:pointer;font:inherit;font-weight:700;color:var(--ink);backgroun
 <section id="pMov">
 <h2>Registrar movimiento</h2>
 <div class="f"><input id="buscar" type="search" placeholder="Buscar por ID o nombre de producto..."></div>
-<small><b>E</b> Entrada · <b>Mn</b> Venta minorista · <b>My</b> Venta mayorista · <b>Tr</b> Traslado al otro almacén · <b>OD</b> Salida a otro destino. En cada producto: elige el tipo, escribe la cantidad y pulsa Registrar.</small>
+<small><b>E</b> Entrada · <b>Mn</b> Venta minorista · <b>My</b> Venta mayorista. En cada producto elige el tipo, escribe la cantidad y pulsa Registrar. Los traslados y las salidas a otro destino se hacen con el botón de abajo.</small>
 <div id="avisoMov" class="aviso" hidden></div>
+<div class="f"><button id="trAbrir" class="p auto">Traslado / salida a otro destino</button></div>
+<div id="trPanel" class="panel" hidden>
+  <h3 style="margin-top:0">Traslado / salida a otro destino</h3>
+  <div class="f"><select id="trDest"></select></div>
+  <div class="f"><input id="trNota" placeholder="Nota (opcional)"></div>
+  <div class="f">
+    <div style="position:relative;flex:2;min-width:200px">
+      <input id="trProdQ" placeholder="Producto: escribe nombre o ID" autocomplete="off" style="width:100%">
+      <input id="trProd" type="hidden">
+      <div id="trSug" class="sug" hidden></div>
+    </div>
+    <input id="trCant" type="number" step="any" inputmode="decimal" placeholder="Cantidad" style="max-width:120px">
+    <button id="trAdd" class="auto">Agregar</button>
+  </div>
+  <div class="s"><table id="trLista" class="tl"></table></div>
+  <div class="f"><button id="trCancelar">Cancelar</button><button id="trOk" class="p">Confirmar</button></div>
+</div>
 <div id="listaMov"></div>
 </section>
 
@@ -178,6 +198,29 @@ button.ex{cursor:pointer;font:inherit;font-weight:700;color:var(--ink);backgroun
   <label style="display:block;margin:8px 0"><input type="checkbox" id="resetProd" style="width:auto"> Borrar también la lista de productos</label>
   <div class="f"><button id="resetNo">Cancelar</button><button id="resetSi" class="danger">Sí, borrar todo ahora</button></div>
 </dialog>
+
+<section id="pCon" hidden>
+<div id="avisoCon" class="aviso" hidden></div>
+<h2>Contenedor · Cajas de pollo</h2>
+<div class="exbig" id="conExist"></div>
+<div class="tabs" id="conTipos">
+  <button class="tab" data-t="ent">Entrada</button>
+  <button class="tab" data-t="sal">Salida</button>
+  <button class="tab" data-t="aj">Conteo real</button>
+</div>
+<small id="conAyuda">Elige primero qué vas a registrar.</small>
+<div class="f">
+  <input type="date" id="conFecha" aria-label="Fecha">
+  <input id="conCant" type="number" step="any" inputmode="decimal" placeholder="Cajas">
+  <input id="conNota" placeholder="Nota: proveedor, destino, etc.">
+  <button class="p auto" id="conReg">Registrar</button>
+</div>
+<h3>Resumen por día</h3>
+<div class="s"><table id="conDias"></table></div>
+<h3>Movimientos (los más recientes primero)</h3>
+<div class="s"><table id="conMov" class="tl"></table></div>
+<div class="f"><button id="conCsv">Exportar CSV del contenedor</button></div>
+</section>
 
 <section id="pExi" hidden>
 <div id="avisoExi" class="aviso" hidden></div>
@@ -342,7 +385,7 @@ function mostrarNum(o) {
     $('numChkRow').hidden = !o.check;
     $('numChkTxt').textContent = o.check || '';
     $('numChk').checked = false;
-    $('numNota').value = '';
+    $('numNota').value = o.nota || '';
     const dif = () => {
       const vac = $('numIn').value.trim() === '', v = Number($('numIn').value);
       if (vac || !Number.isFinite(v)) { $('numDif').textContent = ''; return; }
@@ -550,6 +593,8 @@ function draw() {
   drawLog();
   drawCred();
   drawExi();
+  drawTr();
+  drawCon();
   if (!$('pRep').hidden) drawRep();
 
   const list = S.prods;
@@ -628,6 +673,8 @@ function aplicarMov(p, t, q, nota, dest) {
     if (!d) { d = { id: p.id, n: p.n, stock: 0 }; o.prods.push(d); }
     o.mov[d.id] = dm;
     did = d.id;
+    if (p.id in gen()) ajustarGeneralEn(S, p, -q, 'traslado', 'Traslado a ' + o.nom);
+    if (o.gen && d.id in o.gen) ajustarGeneralEn(o, d, q, 'traslado', 'Traslado desde ' + S.nom);
   }
   S.mov[p.id] = m;
   return { did };
@@ -635,10 +682,12 @@ function aplicarMov(p, t, q, nota, dest) {
 
 const norm = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const cantTmp = {}, selTipo = {}, notaTmp = {};
-const SIG = [['e', 'E', 'Entrada'], ['men', 'Mn', 'Venta minorista'], ['may', 'My', 'Venta mayorista'], ['ts', 'Tr', 'Traslado al otro almacén'], ['sd', 'OD', 'Salida a otro destino']];
+const SIG = [['e', 'E', 'Entrada'], ['men', 'Mn', 'Venta minorista'], ['may', 'My', 'Venta mayorista']];
 const nuevaClave = () => Date.now() + '-' + Math.random().toString(36).slice(2, 6);
 const horaAhora = () => new Date().toTimeString().slice(0, 5);
 function limpiarForm() {
+  trLineas = [];
+  $('trPanel').hidden = true;
   [cantTmp, selTipo, notaTmp].forEach(o => Object.keys(o).forEach(k => delete o[k]));
   $('avisoMov').hidden = true;
 }
@@ -713,13 +762,16 @@ $('listaMov').onclick = e => {
 const gen = () => (S.gen = S.gen || {});
 const genLog = () => (S.genLog = S.genLog || []);
 const cuaTmp = {};
-const GL = { ajuste: 'Ajuste manual', cuadre: 'Cuadre', import: 'Importación' };
+const GL = { ajuste: 'Ajuste manual', cuadre: 'Cuadre', import: 'Importación', traslado: 'Traslado' };
 const signo = d => (d > 0 ? '+' : '') + d;
-function ajustarGeneral(p, d, tipo, nota) {
-  const antes = gen()[p.id] || 0, desp = r(antes + d);
-  gen()[p.id] = desp;
-  genLog().push({ k: nuevaClave(), f: S.fecha, h: horaAhora(), pid: p.id, pn: p.n, t: tipo, d: r(d), a: antes, z: desp, n: nota || '' });
+function ajustarGeneralEn(a, p, d, tipo, nota) {
+  a.gen = a.gen || {};
+  a.genLog = a.genLog || [];
+  const antes = a.gen[p.id] || 0, desp = r(antes + d);
+  a.gen[p.id] = desp;
+  a.genLog.push({ k: nuevaClave(), f: a.fecha, h: horaAhora(), pid: p.id, pn: p.n, t: tipo, d: r(d), a: antes, z: desp, n: nota || '' });
 }
+function ajustarGeneral(p, d, tipo, nota) { ajustarGeneralEn(S, p, d, tipo, nota); }
 function avisoExi(txt) {
   $('avisoExi').textContent = txt;
   $('avisoExi').hidden = false;
@@ -818,7 +870,7 @@ $('cuaAplicar').onclick = async () => {
   avisoExi(`✔ Cuadre aplicado a ${cambios.length - omitidos} producto${cambios.length - omitidos === 1 ? '' : 's'}: aumentos +${aum} · disminuciones ${dis}.` + (omitidos ? ` ${omitidos} no se aplicaron porque los movimientos de hoy suman más que el conteo.` : ''));
 };
 
-// Sugerencias al escribir (usadas en Créditos)
+// Sugerencias al escribir (usadas en Créditos y Traslados)
 function bindSug(inp, hid, box) {
   const lista = () => { const q = norm($(inp).value.trim()); return S.prods.filter(p => !q || norm(p.n).includes(q) || norm(p.id).includes(q)); };
   const mostrar = () => {
@@ -841,6 +893,161 @@ function bindSug(inp, hid, box) {
   return () => S.prods.find(x => x.id === $(hid).value) || ((lista().length === 1 && $(inp).value.trim()) ? lista()[0] : null);
 }
 const resolverProdCred = bindSug('crProdQ', 'crProd', 'crSug');
+
+// ---------- Traslado / salida a otro destino con varios productos
+let trLineas = [];
+const resolverProdTr = bindSug('trProdQ', 'trProd', 'trSug');
+function drawTr() {
+  const o = R.alm[1 - R.act];
+  const sel = $('trDest').value || 'alm';
+  $('trDest').innerHTML = `<option value="alm">Traslado a ${esc(o.nom)} (resta aquí y suma allá)</option><option value="otro">Salida a otro destino (solo resta aquí)</option>`;
+  $('trDest').value = sel;
+  $('trNota').placeholder = sel === 'otro' ? 'Destino o nota (obligatorio). Ej: Cliente Juan' : 'Nota (opcional)';
+  $('trLista').innerHTML = '<tr><th>Producto<th>Hay<th>Cantidad<th></tr>' + (trLineas.map(l => {
+    const p = S.prods.find(x => x.id === l.pid), hay = p ? fila(p).fin : 0;
+    return `<tr><td>${esc(p ? p.n : l.pid)}<td>${hay}<td class="${l.q > hay ? 'neg' : ''}">${l.q}<td><button data-tr="${esc(l.pid)}" aria-label="Quitar">✕</button>`;
+  }).join('') || '<tr><td colspan="4">Agrega productos con su cantidad.');
+}
+$('trAbrir').onclick = () => { $('trPanel').hidden = !$('trPanel').hidden; if (!$('trPanel').hidden) $('trProdQ').focus(); };
+$('trDest').onchange = drawTr;
+$('trAdd').onclick = () => {
+  const p = resolverProdTr(), q = Number($('trCant').value);
+  if (!p) return alert('Elige un producto de la lista.');
+  if (!Number.isFinite(q) || q <= 0) return alert('Escribe una cantidad válida (mayor que 0).');
+  const l = trLineas.find(x => x.pid === p.id);
+  if (l) l.q = r(l.q + q); else trLineas.push({ pid: p.id, q });
+  ['trProd', 'trProdQ', 'trCant'].forEach(i => { $(i).value = ''; });
+  drawTr();
+  $('trProdQ').focus();
+};
+$('trLista').onclick = e => {
+  const b = e.target.closest('button[data-tr]');
+  if (b) { trLineas = trLineas.filter(x => x.pid !== b.dataset.tr); drawTr(); }
+};
+$('trCancelar').onclick = () => { trLineas = []; $('trNota').value = ''; $('trPanel').hidden = true; drawTr(); };
+$('trOk').onclick = async () => {
+  if (!trLineas.length) return alert('Agrega al menos un producto con su cantidad.');
+  const o = R.alm[1 - R.act], alm = $('trDest').value === 'alm', nota = $('trNota').value.trim();
+  if (!alm && !nota) return alert('Escribe el destino o una nota para esta salida.');
+  const falta = trLineas.map(l => ({ l, p: S.prods.find(x => x.id === l.pid) })).filter(x => !x.p || fila(x.p).fin < x.l.q)
+    .map(x => x.p ? `${x.p.n}: hay ${fila(x.p).fin}, pides ${x.l.q}` : x.l.pid);
+  if (falta.length) return alert('No alcanza la existencia:\n' + falta.join('\n'));
+  const lista = trLineas.map(l => `• ${S.prods.find(x => x.id === l.pid).n}: ${l.q}`).join('\n');
+  const avisoFecha = alm && S.fecha !== o.fecha ? `\n\n⚠ ${S.nom} está en ${S.fecha} y ${o.nom} está en ${o.fecha}.` : '';
+  const txt = alm ? `Traslado de ${S.nom} a ${o.nom}:\n${lista}\n\nSe resta aquí y se suma en ${o.nom}.${avisoFecha}` : `Salida a "${nota}" desde ${S.nom}:\n${lista}\n\nSe resta de la existencia.`;
+  if (!await preguntar(txt, { si: 'Confirmar' })) return;
+  const t = alm ? 'ts' : 'sd', errores = [];
+  trLineas.forEach(l => {
+    const p = S.prods.find(x => x.id === l.pid);
+    const res = aplicarMov(p, t, l.q, nota);
+    if (res.err) { errores.push(`${p.n}: ${res.err}`); return; }
+    lg().push({ k: nuevaClave(), pid: p.id, t, q: l.q, n: nota, did: res.did, h: horaAhora() });
+  });
+  const n = trLineas.length - errores.length;
+  trLineas = [];
+  $('trNota').value = '';
+  $('trPanel').hidden = true;
+  save();
+  draw();
+  $('avisoMov').textContent = `✔ ${alm ? 'Traslado a ' + o.nom : 'Salida a ' + nota}: ${n} producto${n === 1 ? '' : 's'}.` + (errores.length ? ' Con errores: ' + errores.join(' · ') : '');
+  $('avisoMov').hidden = false;
+};
+
+// ---------- Contenedor (cajas de pollo)
+const cont = () => (R.cont = R.cont || { log: [] });
+const CT = { ent: 'Entrada', sal: 'Salida', aj: 'Conteo real (ajuste)' };
+const CAYUDA = { ent: 'Cajas que entran al contenedor. En la nota puedes poner el proveedor.', sal: 'Cajas que salen del contenedor. En la nota puedes poner el destino.', aj: 'Escribe las cajas que realmente hay: se registra solo la diferencia.' };
+let conTipo = '';
+function contSaldos(log) {
+  const ord = log.map((e, i) => ({ e, i })).sort((a, b) => String(a.e.f || '').localeCompare(String(b.e.f || '')) || a.i - b.i);
+  let s = 0, ok = true;
+  ord.forEach(o => { o.antes = s; s = r(s + o.e.d); o.despues = s; if (s < 0) ok = false; });
+  return { ord, saldo: s, ok };
+}
+function drawCon() {
+  const { ord, saldo } = contSaldos(cont().log);
+  $('conExist').innerHTML = `Existencia: <b>${saldo}</b> caja${saldo === 1 ? '' : 's'}`;
+  const dias = {};
+  ord.forEach(o => {
+    const f = o.e.f || '';
+    const d = dias[f] || (dias[f] = { ini: o.antes, ent: 0, sal: 0, aj: 0, fin: o.despues });
+    if (o.e.t === 'ent') d.ent = r(d.ent + o.e.d); else if (o.e.t === 'sal') d.sal = r(d.sal - o.e.d); else d.aj = r(d.aj + o.e.d);
+    d.fin = o.despues;
+  });
+  $('conDias').innerHTML = '<tr><th>Día<th>Inicio<th>Entradas<th>Salidas<th>Ajustes<th>Final</tr>' + (Object.keys(dias).sort().reverse().map(f => {
+    const d = dias[f];
+    return `<tr><td>${esc(f)}<td>${d.ini}<td>${d.ent}<td>${d.sal}<td>${difHtml(d.aj)}<td><b>${d.fin}</b>`;
+  }).join('') || '<tr><td colspan="6">Aún no hay registros.');
+  $('conMov').innerHTML = '<tr><th>Fecha<th>Tipo<th>Cajas<th>Antes → Después<th>Nota<th></tr>' + ([...ord].reverse().slice(0, 300).map(o =>
+    `<tr><td>${esc(o.e.f || '')} ${esc(o.e.h || '')}<td>${esc(CT[o.e.t] || o.e.t)}<td>${difHtml(o.e.d)}<td>${o.antes} → ${o.despues}<td>${esc(o.e.n || '')}` +
+    `<td><button data-ck="${esc(o.e.k)}" data-a="ed" aria-label="Editar">✎</button> <button data-ck="${esc(o.e.k)}" data-a="un" aria-label="Eliminar">↶</button>`).join('') || '<tr><td colspan="6">Aún no hay movimientos.');
+}
+$('conFecha').value = hoy();
+$('conTipos').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  conTipo = conTipo === b.dataset.t ? '' : b.dataset.t;
+  [...$('conTipos').children].forEach(x => x.classList.toggle('on', x.dataset.t === conTipo));
+  $('conAyuda').textContent = conTipo ? CAYUDA[conTipo] : 'Elige primero qué vas a registrar.';
+  if (conTipo) $('conCant').focus();
+};
+$('conReg').onclick = () => {
+  const t = conTipo;
+  if (!t) return alert('Primero elige el tipo: Entrada, Salida o Conteo real.');
+  const q = Number($('conCant').value);
+  if ($('conCant').value.trim() === '' || !Number.isFinite(q) || q < 0 || (t !== 'aj' && q === 0)) return alert('Escribe una cantidad de cajas válida.');
+  const f = $('conFecha').value || hoy(), nota = $('conNota').value.trim(), L = cont().log;
+  let d = t === 'ent' ? q : -q;
+  if (t === 'aj') {
+    d = r(q - contSaldos(L.filter(e => String(e.f || '') <= f)).saldo);
+    if (!d) return alert('Ya coincide: a esa fecha hay exactamente ' + q + ' cajas.');
+  }
+  const entry = { k: nuevaClave(), f, h: horaAhora(), t, d, n: nota };
+  if (t === 'aj') entry.c = q;
+  if (!contSaldos([...L, entry]).ok) return alert('No alcanzan las cajas: la existencia quedaría en negativo.');
+  L.push(entry);
+  $('conCant').value = '';
+  $('conNota').value = '';
+  conTipo = '';
+  [...$('conTipos').children].forEach(x => x.classList.remove('on'));
+  $('conAyuda').textContent = 'Elige primero qué vas a registrar.';
+  save();
+  draw();
+  $('avisoCon').textContent = `✔ ${CT[t]}: ${signo(d)} cajas. Existencia ahora: ${contSaldos(cont().log).saldo}`;
+  $('avisoCon').hidden = false;
+};
+$('conMov').onclick = async e => {
+  const b = e.target.closest('button[data-ck]');
+  if (!b) return;
+  const L = cont().log, i = L.findIndex(x => x.k === b.dataset.ck), en = L[i];
+  if (!en) return;
+  if (b.dataset.a === 'un') {
+    if (!await preguntar(`¿Eliminar este registro del contenedor?\n\n${en.f} · ${CT[en.t]} · ${signo(en.d)} cajas${en.n ? ' · ' + en.n : ''}`, { si: 'Eliminar' })) return;
+    const resto = L.filter(x => x !== en);
+    if (!contSaldos(resto).ok) return alert('No se puede eliminar: otros registros dejarían la existencia en negativo.');
+    cont().log = resto;
+    save();
+    draw();
+    return;
+  }
+  if (en.t === 'aj') return alert('Los conteos reales no se editan: elimínalo y registra uno nuevo.');
+  const x = await pedirNumero({ titulo: CT[en.t] + ' del ' + en.f, etiquetaActual: 'Cajas', actual: Math.abs(en.d), nota: en.n });
+  if (!x) return;
+  if (x.vacio || !Number.isFinite(x.v) || x.v <= 0) return alert('Escribe una cantidad válida (mayor que 0).');
+  const nuevo = { ...en, d: en.t === 'sal' ? -x.v : x.v, n: x.nota };
+  if (!contSaldos(L.map(y => (y === en ? nuevo : y))).ok) return alert('No se puede cambiar: la existencia quedaría en negativo.');
+  L[i] = nuevo;
+  save();
+  draw();
+};
+$('conCsv').onclick = () => {
+  const { ord } = contSaldos(cont().log);
+  const t = 'Fecha;Hora;Tipo;Cajas;Antes;Después;Nota\n' + ord.map(o => [o.e.f, o.e.h || '', CT[o.e.t], String(o.e.d).replace('.', ','), o.antes, o.despues, `"${String(o.e.n || '').replace(/"/g, '""')}"`].join(';')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + t], { type: 'text/csv' }));
+  a.download = 'contenedor-pollo-' + hoy() + '.csv';
+  a.click();
+};
 
 // ---------- Créditos de trabajadores
 const cr = () => (S.cred = S.cred || []);
@@ -1682,8 +1889,10 @@ $('imp').onchange = async e => {
 // ======================================================
 const descargar = () => $('exp').onclick();
 
+const payloadNube = () => JSON.stringify({ v: 2, alm: R.alm, cont: R.cont || { log: [] } });
 function adoptar() {
-  const res = migrar({ act: R.act, alm: JSON.parse(remoto.json) });
+  const nube = JSON.parse(remoto.json);
+  const res = migrar({ act: R.act, alm: Array.isArray(nube) ? nube : nube.alm, cont: Array.isArray(nube) ? (R.cont || null) : (nube.cont || null) });
   R = res.data;
   S = R.alm[R.act] || R.alm[0];
   M.base = remoto.v;
@@ -1719,7 +1928,7 @@ async function sync() {
 
   ocupado = true;
   estado('Sincronizando…');
-  const json = JSON.stringify(R.alm);
+  const json = payloadNube();
   const base = remoto ? M.base : 0;
   db.ref('inventario/' + user.uid).transaction(
     c => !c || c.v === base ? { v: base + 1, json } : undefined,
@@ -1729,7 +1938,7 @@ async function sync() {
       remoto = snap.val();
       if (ok) {
         M.base = remoto.v;
-        M.dirty = JSON.stringify(R.alm) !== json;
+        M.dirty = payloadNube() !== json;
         meta();
       }
       sync();
@@ -1829,7 +2038,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js');
 }
 
-const TABS = { mov: 'pMov', res: 'pRes', exi: 'pExi', cre: 'pCre', rep: 'pRep', cfg: 'pCfg' };
+const TABS = { mov: 'pMov', res: 'pRes', exi: 'pExi', con: 'pCon', cre: 'pCre', rep: 'pRep', cfg: 'pCfg' };
 const tab = t => {
   Object.keys(TABS).forEach(k => {
     $(TABS[k]).hidden = k !== t;
