@@ -238,6 +238,12 @@ button.ex{cursor:pointer;font:inherit;font-weight:700;color:var(--ink);backgroun
     <button id="gsExpAll">↑ Exportar todo + Historial</button>
   </div>
   <div class="f">
+    <select id="gsDest" aria-label="Destino de la importación">
+      <option value="dia">Importar a: existencia del día (Hoy)</option>
+      <option value="general">Importar a: existencia general</option>
+    </select>
+  </div>
+  <div class="f">
     <select id="gsMode" aria-label="Modo de importación">
       <option value="fin">Al importar: ajustar según la columna Existencia Final</option>
       <option value="ini">Al importar: ajustar según Stock Inicial (col. C)</option>
@@ -260,6 +266,12 @@ button.ex{cursor:pointer;font:inherit;font-weight:700;color:var(--ink);backgroun
 </div>
 
 <h2>CSV y respaldo local</h2>
+<div class="f">
+  <select id="csvDest" aria-label="Existencia del CSV">
+    <option value="dia">CSV (exportar e importar): existencia del día (Hoy)</option>
+    <option value="general">CSV (exportar e importar): existencia general</option>
+  </select>
+</div>
 <div class="f">
   <button id="csv">Exportar CSV (con ID)</button>
   <label>Importar CSV <input type="file" id="icsv" accept=".csv,.txt,.tsv"></label>
@@ -701,7 +713,7 @@ $('listaMov').onclick = e => {
 const gen = () => (S.gen = S.gen || {});
 const genLog = () => (S.genLog = S.genLog || []);
 const cuaTmp = {};
-const GL = { ajuste: 'Ajuste manual', cuadre: 'Cuadre' };
+const GL = { ajuste: 'Ajuste manual', cuadre: 'Cuadre', import: 'Importación' };
 const signo = d => (d > 0 ? '+' : '') + d;
 function ajustarGeneral(p, d, tipo, nota) {
   const antes = gen()[p.id] || 0, desp = r(antes + d);
@@ -1405,6 +1417,7 @@ $('gsExpAll').onclick = async () => {
 $('gsImp').onclick = async () => {
   if (!requireGsConfig()) return;
   const mode = $('gsMode').value; // 'fin' o 'ini'
+  const toGen = $('gsDest').value === 'general';
   setGsBusy(true);
   renderGsStatus('Leyendo "' + S.nom + '" desde Google Sheets…', null);
   try {
@@ -1460,6 +1473,13 @@ $('gsImp').onclick = async () => {
         }
         seenIds.add(existing.id);
 
+        if (toGen) {
+          const antes = gen()[existing.id] || 0;
+          const renamedG = existing.n !== rnom, genChanged = antes !== r(qtyVal);
+          if (renamedG || genChanged) ops.upd.push({ p: existing, newNom: rnom, newGen: r(qtyVal), renamed: renamedG, genChanged });
+          return;
+        }
+
         const f = fila(existing);
         const netMov = r(f.e + f.te - f.may - f.men - f.ts - (f.sd || 0));
         const newStock = mode === 'fin' ? r(qtyVal - netMov) : r(qtyVal);
@@ -1480,12 +1500,13 @@ $('gsImp').onclick = async () => {
           return;
         }
         if (rid) seenIds.add(rid);
-        ops.add.push({ id: rid, n: rnom, stock: r(qtyVal) });
+        ops.add.push({ id: rid, n: rnom, stock: toGen ? 0 : r(qtyVal), gen: toGen ? r(qtyVal) : null });
       }
     });
 
     const resumen = [
       `Cambios detectados desde Google Sheets (${S.nom}):`,
+      `• Las cantidades van a: ${toGen ? 'EXISTENCIA GENERAL' : 'existencia del día (Hoy)'}`,
       `• Productos nuevos: ${ops.add.length}`,
       `• Actualizados (nombre o stock): ${ops.upd.length}`,
       `• A eliminar: ${ops.del.length}`,
@@ -1506,10 +1527,13 @@ $('gsImp').onclick = async () => {
     ops.del.forEach(p => {
       S.prods = S.prods.filter(x => x !== p);
       delete S.mov[p.id];
+      delete gen()[p.id];
     });
     ops.upd.forEach(u => {
       u.p.n = u.newNom;
-      u.p.stock = u.newStock;
+      if (toGen) {
+        if (u.genChanged) ajustarGeneral(u.p, r(u.newGen - (gen()[u.p.id] || 0)), 'import', 'Importación desde Sheets');
+      } else u.p.stock = u.newStock;
     });
     ops.add.forEach(a => {
       let finalId = a.id;
@@ -1517,7 +1541,9 @@ $('gsImp').onclick = async () => {
         finalId = resolveIdForNew(S, a.n, '');
         autoIdsAssigned++;
       }
-      S.prods.push({ id: finalId, n: a.n, stock: a.stock });
+      const np = { id: finalId, n: a.n, stock: a.stock };
+      S.prods.push(np);
+      if (a.gen) ajustarGeneral(np, a.gen, 'import', 'Importación desde Sheets');
     });
 
     save();
@@ -1547,11 +1573,11 @@ Se asignaron ${autoIdsAssigned} IDs nuevos automáticamente. Pulsa "Exportar alm
 // ======================================================
 $('csv').onclick = () => {
   const t = 'ID;Producto;Cantidad\n' + S.prods.map(p =>
-    `"${p.id.replace(/"/g, '""')}";"${p.n.replace(/"/g, '""')}";${String(fila(p).fin).replace('.', ',')}`
+    `"${p.id.replace(/"/g, '""')}";"${p.n.replace(/"/g, '""')}";${String($('csvDest').value === 'general' ? (gen()[p.id] || 0) : fila(p).fin).replace('.', ',')}`
   ).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + t], { type: 'text/csv' }));
-  a.download = 'inventario-' + S.nom + '-' + hoy() + '.csv';
+  a.download = 'inventario-' + ($('csvDest').value === 'general' ? 'general-' : '') + S.nom + '-' + hoy() + '.csv';
   a.click();
 };
 
@@ -1594,8 +1620,9 @@ $('icsv').onchange = async e => {
   });
 
   e.target.value = '';
+  const toGen = $('csvDest').value === 'general';
   if (!ok.length) return alert('No encontré filas válidas en el CSV.');
-  if (!await preguntar(`Importar ${ok.length} productos en ${S.nom}${mal ? ` (${mal} filas no válidas se omiten)` : ''}?`)) return;
+  if (!await preguntar(`Importar ${ok.length} productos en ${S.nom} como ${toGen ? 'EXISTENCIA GENERAL' : 'existencia del día (Hoy)'}${mal ? ` (${mal} filas no válidas se omiten)` : ''}?`)) return;
 
   let no = 0;
   ok.forEach(([id, n, q]) => {
@@ -1603,7 +1630,15 @@ $('icsv').onchange = async e => {
     if (!p && !id) p = S.prods.find(x => x.n.toLowerCase() === n.toLowerCase());
     if (!p) {
       const nid = resolveIdForNew(S, n, id);
-      S.prods.push({ id: nid, n, stock: q });
+      const np = { id: nid, n, stock: toGen ? 0 : q };
+      S.prods.push(np);
+      if (toGen && q) ajustarGeneral(np, q, 'import', 'Importación CSV');
+      return;
+    }
+    if (toGen) {
+      p.n = n;
+      const dg = r(q - (gen()[p.id] || 0));
+      if (dg) ajustarGeneral(p, dg, 'import', 'Importación CSV');
       return;
     }
     const f = fila(p);
