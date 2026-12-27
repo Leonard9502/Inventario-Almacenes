@@ -81,8 +81,11 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 .ed{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
 .ed .tl2{font-weight:700;flex:1 1 100%}
 .ed .cq{width:92px}.ed .nt{flex:1 1 150px;width:auto;margin:0}
-#dlgReset,#dlgPreg,#dlgAviso{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;max-width:430px;width:92%;padding:16px}
-#dlgReset::backdrop,#dlgPreg::backdrop,#dlgAviso::backdrop{background:rgba(0,0,0,.55)}
+#dlgReset,#dlgPreg,#dlgAviso,#dlgNum{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;max-width:430px;width:92%;padding:16px}
+#dlgReset::backdrop,#dlgPreg::backdrop,#dlgAviso::backdrop,#dlgNum::backdrop{background:rgba(0,0,0,.55)}
+button.ex{cursor:pointer;font:inherit;font-weight:700;color:var(--ink);background:var(--chip);border:1px dashed var(--main);padding:4px 6px;min-width:44px}
+.pos{color:var(--ok);font-weight:700}.neg{color:var(--warn);font-weight:700}
+.cuaIn{width:84px}
 </style>
 </head>
 <body>
@@ -110,6 +113,7 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
 <div class="tabs">
   <button id="tabMov" class="tab on">Movimientos</button>
   <button id="tabRes" class="tab">Resumen</button>
+  <button id="tabExi" class="tab">Existencias</button>
   <button id="tabCre" class="tab">Créditos</button>
   <button id="tabRep" class="tab">Reportes</button>
   <button id="tabCfg" class="tab">Configuración</button>
@@ -158,12 +162,35 @@ h3{font-size:16px;margin:16px 0 6px}h4{font-size:14px;margin:12px 0 4px}
   <div class="f"><button id="avisoOk" class="p">Aceptar</button></div>
 </dialog>
 
+<dialog id="dlgNum">
+  <h3 id="numTit" style="margin-top:0"></h3>
+  <p id="numAct" style="margin:4px 0"></p>
+  <input id="numIn" type="number" step="any" inputmode="decimal" style="width:100%">
+  <p id="numDif" style="margin:6px 0;font-weight:700"></p>
+  <label id="numChkRow" style="display:block;margin:8px 0" hidden><input type="checkbox" id="numChk" style="width:auto"> <span id="numChkTxt"></span></label>
+  <input id="numNota" placeholder="Nota (opcional)" style="width:100%;margin-bottom:8px">
+  <div class="f"><button id="numNo">Cancelar</button><button id="numSi" class="p">Guardar</button></div>
+</dialog>
+
 <dialog id="dlgReset">
   <h3 style="margin-top:0">Reiniciar inventario</h3>
   <p id="resetTxt"></p>
   <label style="display:block;margin:8px 0"><input type="checkbox" id="resetProd" style="width:auto"> Borrar también la lista de productos</label>
   <div class="f"><button id="resetNo">Cancelar</button><button id="resetSi" class="danger">Sí, borrar todo ahora</button></div>
 </dialog>
+
+<section id="pExi" hidden>
+<div id="avisoExi" class="aviso" hidden></div>
+<h2>Existencias generales y cuadre</h2>
+<small><b>General</b> es la existencia real de toda la mercancía: toca el número para modificarlo. <b>Hoy</b> es lo que hay con los trabajadores. En <b>Conteo real</b> escribe lo que realmente hay: al aplicar el cuadre, la diferencia se ajusta en Hoy y se refleja en General como aumento o disminución. El reinicio del inventario no toca las existencias generales.</small>
+<div class="f"><input id="exiBuscar" type="search" placeholder="Buscar por ID o nombre de producto..."></div>
+<div class="s"><table id="exiTabla"></table></div>
+<div class="f"><button class="p" id="cuaAplicar">Aplicar cuadre</button><button id="cuaLimpiar">Limpiar conteos</button></div>
+
+<h2>Historial de existencias generales</h2>
+<div id="exiResumen"></div>
+<div class="s"><table id="exiHist" class="tl"></table></div>
+</section>
 
 <section id="pCre" hidden>
 <h2>Nuevo crédito de trabajador</h2>
@@ -293,6 +320,36 @@ function pregunta(msg, conInput, valor, o) {
   colaDlg = p.catch(() => {});
   return p;
 }
+function mostrarNum(o) {
+  return new Promise(res => {
+    const d = $('dlgNum');
+    if (!d.showModal) { const v = window.prompt(o.titulo + ' (actual ' + o.actual + ')', o.actual); return res(v === null ? null : { v: Number(v), vacio: v.trim() === '', check: false, nota: '' }); }
+    $('numTit').textContent = o.titulo;
+    $('numAct').textContent = (o.etiquetaActual || 'Actual') + ': ' + o.actual;
+    $('numIn').value = o.actual;
+    $('numChkRow').hidden = !o.check;
+    $('numChkTxt').textContent = o.check || '';
+    $('numChk').checked = false;
+    $('numNota').value = '';
+    const dif = () => {
+      const vac = $('numIn').value.trim() === '', v = Number($('numIn').value);
+      if (vac || !Number.isFinite(v)) { $('numDif').textContent = ''; return; }
+      const dd = r(v - o.actual);
+      $('numDif').textContent = dd === 0 ? 'Sin cambio' : 'Diferencia: ' + (dd > 0 ? '+' : '') + dd;
+    };
+    $('numIn').oninput = dif;
+    dif();
+    d.returnValue = '';
+    d.onclose = () => res(d.returnValue === 'ok' ? { v: Number($('numIn').value), vacio: $('numIn').value.trim() === '', check: $('numChk').checked, nota: $('numNota').value.trim() } : null);
+    $('numSi').onclick = () => { d.returnValue = 'ok'; d.close(); };
+    $('numNo').onclick = () => { d.returnValue = ''; d.close(); };
+    $('numIn').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('numSi').click(); } };
+    d.showModal();
+    $('numIn').focus();
+    $('numIn').select();
+  });
+}
+const pedirNumero = o => { const p = colaDlg.then(() => mostrarNum(o)); colaDlg = p.catch(() => {}); return p; };
 const preguntar = (msg, o) => pregunta(msg, false, '', o);
 const pedir = (msg, valor) => pregunta(msg, true, valor, {});
 window.alert = m => {
@@ -480,6 +537,7 @@ function draw() {
   drawLista();
   drawLog();
   drawCred();
+  drawExi();
   if (!$('pRep').hidden) drawRep();
 
   const list = S.prods;
@@ -580,7 +638,7 @@ function drawLista() {
     const f = fila(p), id = esc(p.id), t = selTipo[p.id] || '';
     const nombreTipo = (SIG.find(x => x[0] === t) || [])[2] || '';
     return `<div class="prow2${t ? ' sel' : ''}" data-p="${id}"><div class="top"><div class="nm"><b>${esc(p.n)}</b><small>${id}</small></div>` +
-      `<span class="ex" title="Existencia">${f.fin}</span>` +
+      `<button type="button" class="ex" data-ex="${id}" title="Toca para corregir la cantidad">${f.fin}</button>` +
       `<div class="chips">${SIG.map(([k, sg, nm]) => `<button type="button" class="chip${t === k ? ' on' : ''}" data-t="${k}" title="${nm}" aria-label="${nm}">${sg}</button>`).join('')}</div></div>` +
       `<div class="ed"${t ? '' : ' hidden'}><span class="tl2">${esc(nombreTipo)}</span>` +
       `<input type="number" step="any" inputmode="decimal" placeholder="Cant." class="cq" data-q="${id}" value="${esc(cantTmp[p.id] ?? '')}">` +
@@ -623,6 +681,7 @@ $('listaMov').onkeydown = e => {
 $('listaMov').onclick = e => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.ex) return corregirExistencia(b.dataset.ex);
   if (b.dataset.reg) return registrarFila(b.dataset.reg);
   if (b.dataset.t) {
     const row = b.closest('.prow2'), pid = row.dataset.p;
@@ -636,6 +695,115 @@ $('listaMov').onclick = e => {
     nt.hidden = t !== 'sd';
     if (t) (t === 'sd' ? row.querySelector('.cq') : row.querySelector('.cq')).focus();
   }
+};
+
+// ---------- Existencias generales y cuadre
+const gen = () => (S.gen = S.gen || {});
+const genLog = () => (S.genLog = S.genLog || []);
+const cuaTmp = {};
+const GL = { ajuste: 'Ajuste manual', cuadre: 'Cuadre' };
+const signo = d => (d > 0 ? '+' : '') + d;
+function ajustarGeneral(p, d, tipo, nota) {
+  const antes = gen()[p.id] || 0, desp = r(antes + d);
+  gen()[p.id] = desp;
+  genLog().push({ k: nuevaClave(), f: S.fecha, h: horaAhora(), pid: p.id, pn: p.n, t: tipo, d: r(d), a: antes, z: desp, n: nota || '' });
+}
+function avisoExi(txt) {
+  $('avisoExi').textContent = txt;
+  $('avisoExi').hidden = false;
+  clearTimeout(avisoExi.t);
+  avisoExi.t = setTimeout(() => { $('avisoExi').hidden = true; }, 12000);
+}
+
+async function corregirExistencia(pid) {
+  const p = S.prods.find(x => x.id === pid);
+  if (!p) return;
+  const f = fila(p);
+  const x = await pedirNumero({ titulo: p.n, etiquetaActual: 'Existencia actual', actual: f.fin, check: 'Es una diferencia de cuadre: reflejarla también en las existencias generales' });
+  if (!x) return;
+  if (x.vacio || !Number.isFinite(x.v) || x.v < 0) return alert('Escribe un número válido (0 o más).');
+  const d = r(x.v - f.fin);
+  if (!d) return;
+  if (p.stock + d < 0) return alert('No se puede dejar en ' + x.v + ': los movimientos de hoy de este producto suman más. Edita o deshaz ese movimiento en Resumen.');
+  p.stock = r(p.stock + d);
+  if (x.check) ajustarGeneral(p, d, 'cuadre', x.nota || 'Corrección en Movimientos');
+  save();
+  draw();
+  $('avisoMov').textContent = `✔ ${p.n}: existencia ${f.fin} → ${x.v}` + (x.check ? ` · General ${signo(d)}` : '');
+  $('avisoMov').hidden = false;
+}
+
+async function editarGeneral(pid) {
+  const p = S.prods.find(x => x.id === pid);
+  if (!p) return;
+  const g = gen()[pid] || 0;
+  const x = await pedirNumero({ titulo: 'Existencia general: ' + p.n, etiquetaActual: 'General actual', actual: g });
+  if (!x) return;
+  if (x.vacio || !Number.isFinite(x.v) || x.v < 0) return alert('Escribe un número válido (0 o más).');
+  const d = r(x.v - g);
+  if (!d) return;
+  ajustarGeneral(p, d, 'ajuste', x.nota);
+  save();
+  draw();
+}
+
+const difHtml = d => d === null ? '' : d === 0 ? '<span>0</span>' : `<span class="${d > 0 ? 'pos' : 'neg'}">${signo(d)}</span>`;
+function drawExi() {
+  const q = norm(($('exiBuscar').value || '').trim());
+  const list = S.prods.filter(p => !q || norm(p.n).includes(q) || norm(p.id).includes(q));
+  $('exiTabla').innerHTML = '<tr><th>Producto<th>General<th>Hoy<th>Conteo real<th>Dif.</tr>' + (list.map(p => {
+    const f = fila(p), g = gen()[p.id] || 0, id = esc(p.id), c = cuaTmp[p.id];
+    const v = (c === undefined || c === '') ? null : Number(c);
+    return `<tr><td><b>${esc(p.n)}</b><br><small>${id}</small><td><button class="ex${g < 0 ? ' neg' : ''}" data-g="${id}" title="Toca para modificar">${g}</button><td>${f.fin}` +
+      `<td><input type="number" step="any" inputmode="decimal" class="cuaIn" data-c="${id}" placeholder="—" value="${esc(c ?? '')}">` +
+      `<td data-dif="${id}">${difHtml(v === null || !Number.isFinite(v) ? null : r(v - f.fin))}`;
+  }).join('') || '<tr><td colspan="5">Aún no hay productos.');
+  const H = genLog(), cu = H.filter(e => e.t === 'cuadre');
+  const aum = cu.filter(e => e.d > 0), dis = cu.filter(e => e.d < 0);
+  const suma = L => r(L.reduce((t, e) => t + e.d, 0));
+  $('exiResumen').innerHTML = `<p>Cuadres: aumentos <b class="pos">+${suma(aum)}</b> (${aum.length}) · disminuciones <b class="neg">${suma(dis)}</b> (${dis.length})</p>`;
+  $('exiHist').innerHTML = '<tr><th>Fecha<th>Producto<th>Tipo<th>Antes → Después<th>Dif.<th>Nota</tr>' + ([...H].reverse().slice(0, 150).map(e =>
+    `<tr><td>${esc(e.f)} ${esc(e.h || '')}<td>${esc(e.pn)}<td>${esc(GL[e.t] || e.t)}<td>${e.a} → ${e.z}<td>${difHtml(e.d)}<td>${esc(e.n || '')}`).join('') || '<tr><td colspan="6">Aún no hay cambios en las existencias generales.');
+}
+$('exiBuscar').oninput = drawExi;
+$('exiTabla').oninput = e => {
+  const id = e.target.dataset.c;
+  if (!id) return;
+  cuaTmp[id] = e.target.value;
+  const p = S.prods.find(x => x.id === id);
+  const v = e.target.value.trim() === '' ? null : Number(e.target.value);
+  const cell = [...$('exiTabla').querySelectorAll('td[data-dif]')].find(t => t.dataset.dif === id);
+  if (p && cell) cell.innerHTML = difHtml(v === null || !Number.isFinite(v) ? null : r(v - fila(p).fin));
+};
+$('exiTabla').onclick = e => {
+  const b = e.target.closest('button[data-g]');
+  if (b) editarGeneral(b.dataset.g);
+};
+$('cuaLimpiar').onclick = () => { Object.keys(cuaTmp).forEach(k => delete cuaTmp[k]); drawExi(); };
+$('cuaAplicar').onclick = async () => {
+  const cambios = [];
+  S.prods.forEach(p => {
+    const c = cuaTmp[p.id];
+    if (c === undefined || String(c).trim() === '') return;
+    const v = Number(c);
+    if (!Number.isFinite(v) || v < 0) return;
+    const d = r(v - fila(p).fin);
+    if (d) cambios.push({ p, v, d, ant: fila(p).fin });
+  });
+  if (!cambios.length) return alert('No hay diferencias que aplicar. Escribe el conteo real de los productos que quieras cuadrar.');
+  const aum = r(cambios.filter(c => c.d > 0).reduce((t, c) => t + c.d, 0)), dis = r(cambios.filter(c => c.d < 0).reduce((t, c) => t + c.d, 0));
+  const lista = cambios.slice(0, 12).map(c => `${c.p.n}: ${c.ant} → ${c.v} (${signo(c.d)})`).join('\n') + (cambios.length > 12 ? `\n… y ${cambios.length - 12} más` : '');
+  if (!await preguntar(`Cuadre de ${S.nom}:\n\n${lista}\n\nAumentos: +${aum} · Disminuciones: ${dis}\n\nSe ajusta "Hoy" y la diferencia se refleja en las existencias generales.`, { si: 'Aplicar cuadre' })) return;
+  let omitidos = 0;
+  cambios.forEach(c => {
+    if (c.p.stock + c.d < 0) { omitidos++; return; }
+    c.p.stock = r(c.p.stock + c.d);
+    ajustarGeneral(c.p, c.d, 'cuadre', 'Cuadre con trabajadores');
+    delete cuaTmp[c.p.id];
+  });
+  save();
+  draw();
+  avisoExi(`✔ Cuadre aplicado a ${cambios.length - omitidos} producto${cambios.length - omitidos === 1 ? '' : 's'}: aumentos +${aum} · disminuciones ${dis}.` + (omitidos ? ` ${omitidos} no se aplicaron porque los movimientos de hoy suman más que el conteo.` : ''));
 };
 
 // Sugerencias al escribir (usadas en Créditos)
@@ -827,6 +995,7 @@ $('tabla').onclick = async e => {
     if (!await preguntar(`¿Borrar [${p.id}] ${p.n}? Sus días cerrados se conservan.`)) return;
     S.prods = S.prods.filter(x => x !== p);
     delete S.mov[p.id];
+    delete gen()[p.id];
     save();
     draw();
   } else {
@@ -951,7 +1120,7 @@ function mostrarAvisoRes(txt) {
 function ejecutarReinicio(borrarProductos) {
   R.alm.forEach(a => {
     reiniciarAlmacen(a);
-    if (borrarProductos) { a.prods = []; a.mov = {}; }
+    if (borrarProductos) { a.prods = []; a.mov = {}; a.gen = {}; }
   });
   limpiarForm();
   $('out').replaceChildren();
@@ -1625,7 +1794,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js');
 }
 
-const TABS = { mov: 'pMov', res: 'pRes', cre: 'pCre', rep: 'pRep', cfg: 'pCfg' };
+const TABS = { mov: 'pMov', res: 'pRes', exi: 'pExi', cre: 'pCre', rep: 'pRep', cfg: 'pCfg' };
 const tab = t => {
   Object.keys(TABS).forEach(k => {
     $(TABS[k]).hidden = k !== t;
